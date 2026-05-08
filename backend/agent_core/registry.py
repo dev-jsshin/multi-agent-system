@@ -1,0 +1,57 @@
+"""Agent plugin registry.
+
+Scans `agents/<name>/config.yaml` and registers each agent. Nothing in the
+codebase should hardcode an agent name — call sites resolve agents through
+the registry.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
+
+
+class AgentConfig(BaseModel):
+    name: str
+    model: str
+    temperature: float = 0.0
+    prompt: str = "prompt.md"
+    description: str | None = None
+
+
+class AgentDefinition(BaseModel):
+    config: AgentConfig
+    prompt_text: str
+    path: Path
+
+
+DEFAULT_AGENTS_DIR = Path("agents")
+
+
+@lru_cache(maxsize=1)
+def load_agents(agents_dir: Path | None = None) -> dict[str, AgentDefinition]:
+    agents_dir = agents_dir or DEFAULT_AGENTS_DIR
+    out: dict[str, AgentDefinition] = {}
+    if not agents_dir.exists():
+        return out
+    for child in sorted(agents_dir.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        cfg_path = child / "config.yaml"
+        if not cfg_path.exists():
+            continue
+        cfg = AgentConfig.model_validate(yaml.safe_load(cfg_path.read_text()))
+        prompt_text = (child / cfg.prompt).read_text()
+        if cfg.name in out:
+            raise ValueError(f"Duplicate agent name: {cfg.name}")
+        out[cfg.name] = AgentDefinition(config=cfg, prompt_text=prompt_text, path=child)
+    return out
+
+
+def get_agent(name: str) -> AgentDefinition:
+    agents = load_agents()
+    if name not in agents:
+        raise KeyError(f"Unknown agent {name!r}. Known: {sorted(agents)}")
+    return agents[name]

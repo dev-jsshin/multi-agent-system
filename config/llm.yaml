@@ -1,0 +1,31 @@
+# LLM provider / model catalog.
+# Agents reference models by the keys under `models:`.
+# Adding a new provider also requires a branch in backend/llm/factory.py.
+
+providers:
+  anthropic:
+    api_key_env: ANTHROPIC_API_KEY
+  openai:
+    api_key_env: OPENAI_API_KEY
+  google:
+    api_key_env: GOOGLE_API_KEY
+
+models:
+  claude-opus:
+    provider: anthropic
+    model: claude-opus-4-7
+  claude-sonnet:
+    provider: anthropic
+    model: claude-sonnet-4-6
+  claude-haiku:
+    provider: anthropic
+    model: claude-haiku-4-5-20251001
+  gpt-4o:
+    provider: openai
+    model: gpt-4o
+  gpt-4o-mini:
+    provider: openai
+    model: gpt-4o-mini
+  gemini-pro:
+    provider: google
+    model: gemini-2.0-pro
