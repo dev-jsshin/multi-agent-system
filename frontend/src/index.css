@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────────
+   Design tokens — modern light theme with sky-blue accent
+   Cool near-whites + sky-500 as the single saturated accent.
+   Tuned for productized AI platform UX (AI Studio / Dify lineage)
+   while staying distinctive in palette and density.
+   ───────────────────────────────────────────────────────────────── */
+@theme {
+  /* Surfaces */
+  --color-canvas: #fcfcfd;
+  --color-surface: #ffffff;
+  --color-rail: #f7f8fa;
+  --color-mute: #eef0f3;
+  --color-mute-2: #e6e9ee;
+
+  /* Lines */
+  --color-line: #e6e9ef;
+  --color-line-strong: #d1d5dd;
+
+  /* Ink */
+  --color-ink: #0a0d12;
+  --color-ink-soft: #475063;
+  --color-ink-faint: #6b7280;
+  --color-ink-ghost: #9aa1ac;
+
+  /* Brand — sky */
+  --color-brand: #0ea5e9;
+  --color-brand-hover: #0284c7;
+  --color-brand-soft: #e0f2fe;
+  --color-brand-soft-2: #bae6fd;
+  --color-brand-ink: #075985;
+  --color-brand-deep: #0c4a6e;
+
+  /* Signals */
+  --color-go: #14a37f;
+  --color-warn: #d99e3a;
+  --color-stop: #ef4444;
+  --color-stop-soft: #fee2e2;
+
+  /* Type */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Noto Sans KR', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Base
+   ───────────────────────────────────────────────────────────────── */
+@layer base {
+  html, body, #root { height: 100%; }
+  html { background: var(--color-canvas); }
+  body {
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+    /* Korean text shaping */
+    word-break: keep-all;
+  }
+  ::selection {
+    background: var(--color-brand-soft);
+    color: var(--color-brand-deep);
+  }
+  button { font-family: inherit; cursor: pointer; }
+  textarea { font-family: inherit; resize: none; }
+  kbd { font-family: var(--font-mono); }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Utilities
+   ───────────────────────────────────────────────────────────────── */
+@layer utilities {
+  .font-mono {
+    font-family: var(--font-mono);
+    font-feature-settings: 'zero' on;
+  }
+
+  /* Korean-friendly line breaking */
+  .break-keep {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  /* Elevation */
+  .shadow-card {
+    box-shadow:
+      0 1px 0 rgba(15, 23, 42, 0.02),
+      0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .shadow-card-hover {
+    box-shadow:
+      0 4px 14px rgba(15, 23, 42, 0.06),
+      0 2px 4px rgba(15, 23, 42, 0.04);
+  }
+  .shadow-pop {
+    box-shadow:
+      0 12px 32px rgba(15, 23, 42, 0.08),
+      0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+  .shadow-brand-glow {
+    box-shadow:
+      0 0 0 1px rgba(14, 165, 233, 0.18),
+      0 6px 16px rgba(14, 165, 233, 0.18);
+  }
+
+  /* Streaming caret */
+  .caret {
+    display: inline-block;
+    width: 0.5ch;
+    height: 1em;
+    margin-left: 1px;
+    background: var(--color-brand);
+    border-radius: 1px;
+    transform: translateY(2px);
+    animation: caret-blink 1.05s steps(2, end) infinite;
+  }
+  @keyframes caret-blink {
+    0%, 50% { opacity: 1; }
+    50.01%, 100% { opacity: 0; }
+  }
+
+  /* Typing dots — used while assistant message is streaming with no tokens yet */
+  .typing-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-ink-ghost);
+    animation: typing-bounce 1.2s ease-in-out infinite both;
+  }
+  @keyframes typing-bounce {
+    0%, 70%, 100% { transform: translateY(0); opacity: 0.45; }
+    35% { transform: translateY(-4px); opacity: 1; background: var(--color-brand); }
+  }
+
+  /* Message entrance */
+  .fade-up {
+    animation: fade-up 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Soft fade — used to gracefully exit the empty state */
+  .fade-out {
+    animation: fade-out 220ms ease-out both;
+  }
+  @keyframes fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  /* Stagger reveal */
+  .stagger > * {
+    opacity: 0;
+    animation: fade-up 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .stagger > *:nth-child(1) { animation-delay: 60ms; }
+  .stagger > *:nth-child(2) { animation-delay: 140ms; }
+  .stagger > *:nth-child(3) { animation-delay: 220ms; }
+  .stagger > *:nth-child(4) { animation-delay: 300ms; }
+
+  /* Pulse dot — used in topbar 'Generating' pill */
+  .ping-dot {
+    position: relative;
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+  }
+  .ping-dot::before,
+  .ping-dot::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--color-brand);
+  }
+  .ping-dot::after {
+    animation: ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+  @keyframes ping {
+    75%, 100% { transform: scale(2.4); opacity: 0; }
+  }
+
+  /* Hero radial backdrop for empty state */
+  .hero-glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 28%, rgba(14, 165, 233, 0.10), transparent 55%),
+      radial-gradient(circle at 82% 75%, rgba(14, 165, 233, 0.05), transparent 50%);
+  }
+
+  /* Scrollbars */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: 999px;
+    border: 2px solid var(--color-rail);
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: var(--color-ink-ghost);
+  }
+}

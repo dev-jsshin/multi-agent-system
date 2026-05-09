@@ -5,7 +5,7 @@
 ## Stack
 
 - **Backend**: Python 3.12, FastAPI, LangGraph, LangChain chat models, `uv`
-- **Frontend**: React + Vite (Step 2 부터 추가)
+- **Frontend**: React 18 + TypeScript + Vite, Tailwind v4, lucide-react, custom components
 - **LLM**: 멀티 프로바이더 (Anthropic / OpenAI / Google) — `backend/config/llm.yaml` 카탈로그 기반
 
 ## Layout
@@ -27,7 +27,14 @@ multi-agent-system/
     agents/                 에이전트 플러그인 (config.yaml + prompt.md)
     config/
       llm.yaml              LLM 프로바이더 / 모델 카탈로그
-  frontend/                 ← VSCode 등으로 이 폴더를 연다 (Step 2 부터)
+  frontend/                 ← VSCode 등으로 이 폴더를 연다
+    package.json
+    vite.config.ts          dev 서버 + /api → :8000 프록시
+    src/
+      App.tsx               레이아웃 (사이드바 + 메인)
+      api/                  /health, /chat (POST + SSE) 클라이언트
+      hooks/                useAgents, useChat
+      components/           Sidebar / TopBar / MessageList / Composer 등
 ```
 
 ## Quickstart
@@ -49,9 +56,27 @@ EOF
 uv run uvicorn app.main:app --reload
 ```
 
-브라우저:
+백엔드 단독 검증:
 - `http://localhost:8000/health` — 등록된 모델 / 에이전트 목록
 - `http://localhost:8000/docs` — Swagger UI 에서 `/chat` 호출 테스트
+
+### Frontend
+
+별도 터미널에서 (백엔드는 계속 켜진 상태):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+`http://localhost:5173` 에서 콘솔 UI. 프록시가 `/api/*` → `http://localhost:8000/*` 로 보내므로 CORS 설정 불필요.
+
+빌드 / 타입체크:
+```bash
+npm run typecheck    # tsc -b --noEmit
+npm run build        # 프로덕션 번들 → dist/
+```
 
 ## API
 
@@ -107,8 +132,8 @@ You are ...
 
 - [x] Step 0 — 디렉토리 / 컨벤션 / LLM 팩토리 / 에이전트 레지스트리 골격
 - [x] Step 1 — `/chat` SSE + LangGraph ReAct 단일 에이전트 + 인메모리 체크포인터
-- [ ] Step 2 — React + Vite 채팅 UI
-- [ ] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터
-- [ ] Step 4 — 정적 워크플로우 (YAML DAG → LangGraph)
-- [ ] Step 5 — 동적 워크플로우 (LLM 라우터 노드)
-- [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기
+- [x] Step 2 — React + Vite 콘솔 UI (에이전트 선택, 토큰 스트리밍, thread 유지, 에러 인라인 표시)
+- [ ] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터 (정적/동적 공용 인프라)
+- [ ] Step 4 — 동적 워크플로우 (슈퍼바이저 + 서브에이전트 라우팅, LLM이 다음 단계 결정)
+- [ ] Step 5 — 정적 워크플로우 (YAML DAG → LangGraph 컴파일러)
+- [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기 (정적·동적 모두 지원)

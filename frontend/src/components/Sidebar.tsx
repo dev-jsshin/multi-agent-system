@@ -1,0 +1,279 @@
+import { Bot, ChevronRight, MessagesSquare, Plus, Sparkles } from 'lucide-react'
+import { cn } from '@/lib/cn'
+import type { ConnectionState, HealthResponse } from '@/types'
+import { Avatar } from './Avatar'
+import { Brand } from './Brand'
+
+interface SidebarProps {
+  agents: string[]
+  selectedAgent: string | null
+  onSelectAgent: (a: string) => void
+  onNewConversation: () => void
+  health: HealthResponse | null
+  connection: ConnectionState
+  threadId: string | null
+}
+
+/**
+ * Sidebar layout (top → bottom):
+ *   1. Brand
+ *   2. "+ 새 대화"  CTA — explicit subtitle clarifies it starts a chat
+ *      with the *currently selected* agent (no agent creation involved)
+ *   3. "최근 대화"   chat history (placeholder for now)
+ *   4. "에이전트"   compact picker — kept smaller / further down so it
+ *      reads as "configuration / persona switcher", not a chat list
+ *   5. Footer       connection + thread metadata
+ */
+export function Sidebar({
+  agents,
+  selectedAgent,
+  onSelectAgent,
+  onNewConversation,
+  health,
+  connection,
+  threadId,
+}: SidebarProps) {
+  const ctaDisabled = !selectedAgent || connection === 'offline'
+
+  return (
+    <aside
+      className="flex h-full w-[268px] flex-col border-r border-[var(--color-line)] bg-[var(--color-rail)]"
+      aria-label="사이드바"
+    >
+      {/* Brand */}
+      <div className="px-4 pt-4 pb-3">
+        <Brand />
+      </div>
+
+      {/* New conversation CTA — clearly tied to the active agent */}
+      <div className="px-3 pb-3">
+        <button
+          onClick={onNewConversation}
+          disabled={ctaDisabled}
+          className={cn(
+            'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-all duration-150',
+            ctaDisabled
+              ? 'cursor-not-allowed bg-[var(--color-mute)] text-[var(--color-ink-ghost)]'
+              : 'bg-[var(--color-brand)] text-white shadow-brand-glow hover:bg-[var(--color-brand-hover)]',
+          )}
+        >
+          <span
+            className={cn(
+              'grid h-6 w-6 flex-shrink-0 place-items-center rounded-md',
+              ctaDisabled
+                ? 'bg-[var(--color-mute-2)]'
+                : 'bg-white/15',
+            )}
+          >
+            <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[13px] font-bold leading-tight">
+              새 대화
+            </span>
+            <span
+              className={cn(
+                'mt-0.5 block truncate text-[11px] leading-tight',
+                ctaDisabled
+                  ? 'text-[var(--color-ink-ghost)]'
+                  : 'text-white/75',
+              )}
+            >
+              {selectedAgent ? `${selectedAgent} 와 시작` : '에이전트 미선택'}
+            </span>
+          </span>
+          <kbd
+            className={cn(
+              'rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wider',
+              ctaDisabled
+                ? 'bg-[var(--color-mute-2)] text-[var(--color-ink-ghost)]'
+                : 'bg-white/15 text-white/85',
+            )}
+          >
+            ⌘N
+          </kbd>
+        </button>
+      </div>
+
+      {/* Recent conversations (placeholder) */}
+      <Section
+        label="최근 대화"
+        right={
+          <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
+            0
+          </span>
+        }
+      >
+        <RecentEmpty />
+      </Section>
+
+      {/* Spacer */}
+      <div className="flex-1" />
+
+      {/* Agents — switcher at the bottom (subtler) */}
+      <Section
+        label="에이전트"
+        right={
+          <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
+            {agents.length}
+          </span>
+        }
+      >
+        {agents.length === 0 ? (
+          <AgentsEmpty connection={connection} />
+        ) : (
+          <ul>
+            {agents.map((name) => (
+              <AgentRow
+                key={name}
+                name={name}
+                active={selectedAgent === name}
+                onClick={() => onSelectAgent(name)}
+              />
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {/* Footer */}
+      <div className="border-t border-[var(--color-line)] px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <ConnectionPill state={connection} />
+          <span className="font-mono text-[10px] text-[var(--color-ink-faint)]">
+            {health ? `${health.models.length} 모델` : '—'}
+          </span>
+        </div>
+        {threadId && (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-ink-faint)]">
+              thread
+            </span>
+            <code className="font-mono truncate text-[10.5px] text-[var(--color-ink-soft)]">
+              {short(threadId)}
+            </code>
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function Section({
+  label,
+  right,
+  children,
+}: {
+  label: string
+  right?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div className="px-3 pt-3 pb-1">
+      <div className="mb-1 flex items-center justify-between px-2">
+        <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
+          {label}
+        </span>
+        {right}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function RecentEmpty() {
+  return (
+    <div className="flex items-start gap-2.5 rounded-md border border-dashed border-[var(--color-line)] bg-[var(--color-canvas)]/50 px-3 py-2.5">
+      <MessagesSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 stroke-[1.5] text-[var(--color-ink-ghost)]" />
+      <p className="break-keep text-[11.5px] leading-snug text-[var(--color-ink-faint)]">
+        대화 내역은 다음 단계에서 영속 저장이 추가되면 여기에 표시됩니다.
+      </p>
+    </div>
+  )
+}
+
+function AgentRow({
+  name,
+  active,
+  onClick,
+}: {
+  name: string
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <li>
+      <button
+        onClick={onClick}
+        className={cn(
+          'group relative flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left',
+          'transition-colors duration-100',
+          active ? 'bg-[var(--color-mute-2)]' : 'hover:bg-[var(--color-mute)]',
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
+        )}
+        <Avatar name={name} role="agent" size="xs" />
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-[12.5px] font-semibold',
+            active
+              ? 'text-[var(--color-ink)]'
+              : 'text-[var(--color-ink-soft)] group-hover:text-[var(--color-ink)]',
+          )}
+        >
+          {name}
+        </span>
+        {active ? (
+          <span className="font-mono text-[9.5px] uppercase tracking-wider text-[var(--color-brand)]">
+            현재
+          </span>
+        ) : (
+          <ChevronRight className="h-3 w-3 stroke-[1.75] text-[var(--color-ink-ghost)] opacity-0 group-hover:opacity-100" />
+        )}
+      </button>
+    </li>
+  )
+}
+
+function AgentsEmpty({ connection }: { connection: ConnectionState }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 rounded-md border border-dashed border-[var(--color-line)] bg-[var(--color-canvas)]/50 px-3 py-4 text-center">
+      {connection === 'offline' ? (
+        <Sparkles className="h-4 w-4 stroke-[1.5] text-[var(--color-ink-ghost)]" />
+      ) : (
+        <Bot className="h-4 w-4 stroke-[1.5] text-[var(--color-ink-ghost)]" />
+      )}
+      <p className="break-keep text-[11.5px] text-[var(--color-ink-faint)]">
+        {connection === 'offline'
+          ? '백엔드 오프라인'
+          : '등록된 에이전트가 없습니다'}
+      </p>
+    </div>
+  )
+}
+
+function ConnectionPill({ state }: { state: ConnectionState }) {
+  const cfg = {
+    online: { color: 'var(--color-go)', label: '온라인' },
+    connecting: { color: 'var(--color-warn)', label: '연결 중' },
+    offline: { color: 'var(--color-stop)', label: '오프라인' },
+  }[state]
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold"
+      style={{ color: cfg.color }}
+    >
+      <span
+        className="inline-block h-1.5 w-1.5 rounded-full"
+        style={{ background: cfg.color }}
+      />
+      {cfg.label}
+    </span>
+  )
+}
+
+function short(id: string): string {
+  if (id.length <= 12) return id
+  return `${id.slice(0, 8)}…${id.slice(-4)}`
+}
