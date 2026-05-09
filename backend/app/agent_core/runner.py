@@ -1,33 +1,17 @@
-"""Build runnable LangGraph agents from agent definitions.
+"""Backwards-compatible adapter for the API layer.
 
-The runner is the bridge between the static plugin definition (config.yaml +
-prompt.md) and an executable LangGraph agent. Tools are not wired yet — that
-happens once MCP integration lands. Conversation memory is provided by an
-in-process MemorySaver keyed by `thread_id`.
+Step 3 moved actual graph construction into `app.graph.runner`. This module
+stays so `from app.agent_core import get_runner` keeps working — it now
+just delegates. Step 4 (dynamic) and Step 5 (static) plug into the same
+indirection: the API still calls `get_runner(name)` and receives a
+streamable CompiledStateGraph regardless of how the graph was assembled.
 """
 from __future__ import annotations
 
-from functools import lru_cache
-
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.prebuilt import create_react_agent
 
-from app.agent_core.registry import get_agent
-from app.llm.factory import build_chat_model
-
-_checkpointer = MemorySaver()
+from app.graph.runner import get_workflow
 
 
-@lru_cache(maxsize=None)
 def get_runner(agent_name: str) -> CompiledStateGraph:
-    definition = get_agent(agent_name)
-    cfg = definition.config
-    llm = build_chat_model(cfg.model, temperature=cfg.temperature)
-    return create_react_agent(
-        llm,
-        tools=[],
-        prompt=definition.prompt_text,
-        checkpointer=_checkpointer,
-        name=cfg.name,
-    )
+    return get_workflow(agent_name)

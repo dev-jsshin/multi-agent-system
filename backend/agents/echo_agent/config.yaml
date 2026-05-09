@@ -1,5 +1,0 @@
-name: echo_agent
-model: gemini-pro
-temperature: 0.0
-prompt: prompt.md
-description: Sample echo agent — used to verify the agent loader and the LLM factory wiring.

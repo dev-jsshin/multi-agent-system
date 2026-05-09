@@ -23,7 +23,8 @@ multi-agent-system/
       main.py               FastAPI 엔트리
       api/                  HTTP / SSE 엔드포인트
       llm/                  LLM 팩토리 + 모델 카탈로그 로더
-      agent_core/           에이전트 레지스트리 + 러너
+      agent_core/           에이전트 레지스트리 + 러너 (graph 모듈로 위임)
+      graph/                워크플로우 상태 / 노드 / 컴파일러 (정적·동적 공용)
     agents/                 에이전트 플러그인 (config.yaml + prompt.md)
     config/
       llm.yaml              LLM 프로바이더 / 모델 카탈로그
@@ -133,7 +134,7 @@ You are ...
 - [x] Step 0 — 디렉토리 / 컨벤션 / LLM 팩토리 / 에이전트 레지스트리 골격
 - [x] Step 1 — `/chat` SSE + LangGraph ReAct 단일 에이전트 + 인메모리 체크포인터
 - [x] Step 2 — React + Vite 콘솔 UI (에이전트 선택, 토큰 스트리밍, thread 유지, 에러 인라인 표시)
-- [ ] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터 (정적/동적 공용 인프라)
+- [x] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터 (정적/동적 공용 인프라)
 - [ ] Step 4 — 동적 워크플로우 (슈퍼바이저 + 서브에이전트 라우팅, LLM이 다음 단계 결정)
 - [ ] Step 5 — 정적 워크플로우 (YAML DAG → LangGraph 컴파일러)
 - [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기 (정적·동적 모두 지원)
