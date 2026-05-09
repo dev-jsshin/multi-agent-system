@@ -1,0 +1,114 @@
+# Multi-Agent System
+
+웹 기반 멀티 에이전트 워크플로우 플랫폼. 단일 에이전트 → 정적 워크플로우 → 동적 워크플로우 순으로 점진 확장한다.
+
+## Stack
+
+- **Backend**: Python 3.12, FastAPI, LangGraph, LangChain chat models, `uv`
+- **Frontend**: React + Vite (Step 2 부터 추가)
+- **LLM**: 멀티 프로바이더 (Anthropic / OpenAI / Google) — `backend/config/llm.yaml` 카탈로그 기반
+
+## Layout
+
+모노레포. `backend/` 와 `frontend/` 는 IDE에서 각자 자기 폴더만 열어 작업한다.
+
+```
+multi-agent-system/
+  backend/                  ← PyCharm 등으로 이 폴더를 연다
+    pyproject.toml
+    uv.lock
+    .python-version
+    .env / .env.example
+    app/                    Python 패키지 (`from app.X import ...`)
+      main.py               FastAPI 엔트리
+      api/                  HTTP / SSE 엔드포인트
+      llm/                  LLM 팩토리 + 모델 카탈로그 로더
+      agent_core/           에이전트 레지스트리 + 러너
+    agents/                 에이전트 플러그인 (config.yaml + prompt.md)
+    config/
+      llm.yaml              LLM 프로바이더 / 모델 카탈로그
+  frontend/                 ← VSCode 등으로 이 폴더를 연다 (Step 2 부터)
+```
+
+## Quickstart
+
+```bash
+cd backend
+
+# 의존성 설치 (.venv 자동 생성)
+uv sync
+
+# API 키 설정 — .env 파일 생성
+cat > .env <<'EOF'
+GOOGLE_API_KEY=...
+# ANTHROPIC_API_KEY=...
+# OPENAI_API_KEY=...
+EOF
+
+# 개발 서버
+uv run uvicorn app.main:app --reload
+```
+
+브라우저:
+- `http://localhost:8000/health` — 등록된 모델 / 에이전트 목록
+- `http://localhost:8000/docs` — Swagger UI 에서 `/chat` 호출 테스트
+
+## API
+
+### `POST /chat`
+
+Server-Sent Events 로 응답 토큰을 스트리밍한다.
+
+요청 바디:
+```json
+{
+  "agent": "chat_agent",
+  "message": "내 이름은 X 야",
+  "thread_id": "선택, 미지정시 자동 생성"
+}
+```
+
+이벤트 타입:
+- `thread` — 첫 이벤트, 사용된 `thread_id`. 같은 값으로 다음 요청 보내면 이전 대화 컨텍스트 유지
+- `token` — 모델 출력 청크
+- `error` — 에러 발생 시 `{"type": ..., "message": ...}`
+- `done` — 스트림 종료
+
+대화 메모리는 in-process `MemorySaver` (서버 재시작 시 휘발). 영속 저장은 후속 단계.
+
+## 에이전트 추가하기
+
+`backend/agents/<agent_name>/` 폴더를 만들고 두 파일만 두면 부팅 시 자동 등록된다:
+
+```yaml
+# backend/agents/<agent_name>/config.yaml
+name: <agent_name>
+model: gemini-pro          # backend/config/llm.yaml 의 키 참조
+temperature: 0.7
+prompt: prompt.md
+description: <한 줄 설명>
+```
+
+```markdown
+# backend/agents/<agent_name>/prompt.md
+You are ...
+```
+
+레지스트리 / 러너 코드는 건드리지 않는다.
+
+## LLM 프로바이더 추가하기
+
+1. `backend/config/llm.yaml` 의 `providers:` / `models:` 에 항목 추가
+2. `backend/app/llm/factory.py` 의 `build_chat_model()` `match` 문에 새 `case` 한 개 추가
+
+이 두 곳 외에 LLM 프로바이더를 알아야 하는 코드는 없다.
+
+## Roadmap
+
+- [x] Step 0 — 디렉토리 / 컨벤션 / LLM 팩토리 / 에이전트 레지스트리 골격
+- [x] Step 1 — `/chat` SSE + LangGraph ReAct 단일 에이전트 + 인메모리 체크포인터
+- [ ] Step 2 — React + Vite 채팅 UI
+- [ ] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터
+- [ ] Step 4 — 정적 워크플로우 (YAML DAG → LangGraph)
+- [ ] Step 5 — 동적 워크플로우 (LLM 라우터 노드)
+- [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기
