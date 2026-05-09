@@ -109,10 +109,17 @@ Server-Sent Events 로 응답 토큰을 스트리밍한다.
 ```yaml
 # backend/agents/<agent_name>/config.yaml
 name: <agent_name>
+kind: agent                # 또는 "supervisor" — 라우팅용 노드
 model: gemini-pro          # backend/config/llm.yaml 의 키 참조
 temperature: 0.7
 prompt: prompt.md
 description: <한 줄 설명>
+
+# kind: supervisor 일 때만 사용
+delegates_to:
+  - researcher
+  - writer
+  - coder
 ```
 
 ```markdown
@@ -120,7 +127,7 @@ description: <한 줄 설명>
 You are ...
 ```
 
-레지스트리 / 러너 코드는 건드리지 않는다.
+레지스트리 / 러너 코드는 건드리지 않는다. `kind: supervisor` 인 에이전트는 첫 LLM 호출에서 `delegates_to` 중 하나로 라우팅하고, 선택된 sub-agent 가 사용자에게 답한다. 프런트는 supervisor 만 사이드바에 노출하고, 실제 답변자는 메시지 라벨로 표시한다.
 
 ## LLM 프로바이더 추가하기
 
@@ -135,6 +142,6 @@ You are ...
 - [x] Step 1 — `/chat` SSE + LangGraph ReAct 단일 에이전트 + 인메모리 체크포인터
 - [x] Step 2 — React + Vite 콘솔 UI (에이전트 선택, 토큰 스트리밍, thread 유지, 에러 인라인 표시)
 - [x] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터 (정적/동적 공용 인프라)
-- [ ] Step 4 — 동적 워크플로우 (슈퍼바이저 + 서브에이전트 라우팅, LLM이 다음 단계 결정)
+- [x] Step 4 — 동적 워크플로우 (슈퍼바이저 + 서브에이전트 라우팅, LLM이 다음 단계 결정)
 - [ ] Step 5 — 정적 워크플로우 (YAML DAG → LangGraph 컴파일러)
 - [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기 (정적·동적 모두 지원)

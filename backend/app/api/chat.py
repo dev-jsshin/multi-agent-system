@@ -1,11 +1,16 @@
-"""POST /chat — server-sent events stream of a single agent's response.
+"""POST /chat — server-sent events stream of an agent (or supervisor) reply.
 
 Body: { "agent": <agent_name>, "message": <user text>, "thread_id": <optional> }
 
 Events:
-  - "token"  : streamed text chunks from the chat model
-  - "error"  : exception message
-  - "done"   : end-of-stream marker
+  - "thread"     : the thread_id used (first event, before any tokens)
+  - "agent_step" : a leaf agent has begun producing content. Data is its
+                   name. Used by the client to update which sub-agent is
+                   "talking" — useful when the user picked a supervisor
+                   that delegates to specialists.
+  - "token"      : streamed text chunks from the chat model
+  - "error"      : exception payload (json: {type, message})
+  - "done"       : end-of-stream marker
 """
 from __future__ import annotations
 
@@ -17,9 +22,12 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from app.agent_core import get_runner
+from app.agent_core import get_runner, load_agents
 
 router = APIRouter()
+
+# Internal LangGraph node names that should never surface to the client
+_INTERNAL_NODES = {"__start__", "__end__"}
 
 
 class ChatRequest(BaseModel):
@@ -34,27 +42,60 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
     config = {"configurable": {"thread_id": req.thread_id}}
     inputs = {"messages": [{"role": "user", "content": req.message}]}
 
+    # Names of agents whose `kind` is "supervisor". We do not surface
+    # `agent_step` events for these because supervisors do not produce
+    # user-visible content — they only route.
+    agents = load_agents()
+    supervisor_nodes = {
+        name for name, d in agents.items() if d.config.kind == "supervisor"
+    }
+
     async def event_stream() -> AsyncIterator[dict]:
         yield {"event": "thread", "data": req.thread_id}
+        current_leaf: str | None = None
         try:
             async for event in runner.astream_events(inputs, config=config, version="v2"):
-                if event["event"] != "on_chat_model_stream":
-                    continue
-                chunk = event["data"].get("chunk")
-                if chunk is None:
-                    continue
-                text = _extract_text(chunk.content)
-                if text:
-                    yield {"event": "token", "data": text}
+                kind = event["event"]
+                metadata = event.get("metadata") or {}
+                node = metadata.get("langgraph_node")
+
+                # Tell the client which leaf agent is currently active so
+                # the message bubble label can match the actual responder.
+                if (
+                    kind == "on_chain_start"
+                    and node
+                    and node not in _INTERNAL_NODES
+                    and node not in supervisor_nodes
+                    and node in agents
+                    and node != current_leaf
+                ):
+                    current_leaf = node
+                    yield {"event": "agent_step", "data": node}
+
+                if kind == "on_chat_model_stream":
+                    chunk = event["data"].get("chunk")
+                    if chunk is None:
+                        continue
+                    # Suppress chunks emitted by a supervisor (its LLM call
+                    # is a structured-output tool call, not user-visible
+                    # prose).
+                    if node and node in supervisor_nodes:
+                        continue
+                    text = _extract_text(chunk.content)
+                    if text:
+                        yield {"event": "token", "data": text}
         except Exception as exc:  # noqa: BLE001 — surface any agent error to the client
-            yield {"event": "error", "data": json.dumps({"type": type(exc).__name__, "message": str(exc)})}
+            yield {
+                "event": "error",
+                "data": json.dumps({"type": type(exc).__name__, "message": str(exc)}),
+            }
         yield {"event": "done", "data": ""}
 
     return EventSourceResponse(event_stream())
 
 
 def _extract_text(content: object) -> str:
-    """Chat model chunk content may be str or a list of content blocks (Anthropic-style)."""
+    """Chat model chunk content may be str or a list of content blocks."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):

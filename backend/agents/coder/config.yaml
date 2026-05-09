@@ -1,0 +1,6 @@
+name: coder
+kind: agent
+model: gemini-pro
+temperature: 0.3
+prompt: prompt.md
+description: 코드 작성, 디버깅, 아키텍처 설명 전문 에이전트.

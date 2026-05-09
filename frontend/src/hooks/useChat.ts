@@ -75,6 +75,14 @@ export function useChat({ agent }: UseChatArgs) {
         )) {
           if (ev.type === 'thread') {
             setThreadId((cur) => cur ?? ev.data)
+          } else if (ev.type === 'agent_step') {
+            // Supervisor delegated to a sub-agent — reflect it in the
+            // bubble label so the user sees who is actually answering.
+            setMessages((m) =>
+              m.map((msg) =>
+                msg.id === assistantId ? { ...msg, agent: ev.data } : msg,
+              ),
+            )
           } else if (ev.type === 'token') {
             setMessages((m) =>
               m.map((msg) =>

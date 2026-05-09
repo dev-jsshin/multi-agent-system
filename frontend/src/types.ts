@@ -1,7 +1,16 @@
+export type AgentKind = 'agent' | 'supervisor'
+
+export interface AgentInfo {
+  name: string
+  kind: AgentKind
+  description: string | null
+  delegates_to: string[]
+}
+
 export interface HealthResponse {
   status: string
   models: string[]
-  agents: string[]
+  agents: AgentInfo[]
 }
 
 export type Role = 'user' | 'assistant'
@@ -24,6 +33,7 @@ export interface ChatRequestBody {
 
 export type StreamEvent =
   | { type: 'thread'; data: string }
+  | { type: 'agent_step'; data: string }
   | { type: 'token'; data: string }
   | { type: 'error'; data: { type: string; message: string } }
   | { type: 'done' }

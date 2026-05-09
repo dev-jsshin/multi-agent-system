@@ -1,11 +1,11 @@
-import { Bot, ChevronRight, MessagesSquare, Plus, Sparkles } from 'lucide-react'
+import { Bot, ChevronRight, MessagesSquare, Plus, Sparkles, Users } from 'lucide-react'
 import { cn } from '@/lib/cn'
-import type { ConnectionState, HealthResponse } from '@/types'
+import type { AgentInfo, ConnectionState, HealthResponse } from '@/types'
 import { Avatar } from './Avatar'
 import { Brand } from './Brand'
 
 interface SidebarProps {
-  agents: string[]
+  agents: AgentInfo[]
   selectedAgent: string | null
   onSelectAgent: (a: string) => void
   onNewConversation: () => void
@@ -17,11 +17,10 @@ interface SidebarProps {
 /**
  * Sidebar layout (top → bottom):
  *   1. Brand
- *   2. "+ 새 대화"  CTA — explicit subtitle clarifies it starts a chat
- *      with the *currently selected* agent (no agent creation involved)
- *   3. "최근 대화"   chat history (placeholder for now)
- *   4. "에이전트"   compact picker — kept smaller / further down so it
- *      reads as "configuration / persona switcher", not a chat list
+ *   2. "+ 새 대화"  CTA (with active-agent subtitle)
+ *   3. "최근 대화"   chat history (placeholder)
+ *   4. "에이전트"   compact picker — supervisors are tagged with a "팀"
+ *      badge so users can tell which agent will route under the hood
  *   5. Footer       connection + thread metadata
  */
 export function Sidebar({
@@ -40,12 +39,10 @@ export function Sidebar({
       className="flex h-full w-[268px] flex-col border-r border-[var(--color-line)] bg-[var(--color-rail)]"
       aria-label="사이드바"
     >
-      {/* Brand */}
       <div className="px-4 pt-4 pb-3">
         <Brand />
       </div>
 
-      {/* New conversation CTA — clearly tied to the active agent */}
       <div className="px-3 pb-3">
         <button
           onClick={onNewConversation}
@@ -68,15 +65,11 @@ export function Sidebar({
             <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
           </span>
           <span className="flex-1 min-w-0">
-            <span className="block text-[13px] font-bold leading-tight">
-              새 대화
-            </span>
+            <span className="block text-[13px] font-bold leading-tight">새 대화</span>
             <span
               className={cn(
                 'mt-0.5 block truncate text-[11px] leading-tight',
-                ctaDisabled
-                  ? 'text-[var(--color-ink-ghost)]'
-                  : 'text-white/75',
+                ctaDisabled ? 'text-[var(--color-ink-ghost)]' : 'text-white/75',
               )}
             >
               {selectedAgent ? `${selectedAgent} 와 시작` : '에이전트 미선택'}
@@ -95,7 +88,6 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Recent conversations (placeholder) */}
       <Section
         label="최근 대화"
         right={
@@ -107,10 +99,8 @@ export function Sidebar({
         <RecentEmpty />
       </Section>
 
-      {/* Spacer */}
       <div className="flex-1" />
 
-      {/* Agents — switcher at the bottom (subtler) */}
       <Section
         label="에이전트"
         right={
@@ -123,19 +113,18 @@ export function Sidebar({
           <AgentsEmpty connection={connection} />
         ) : (
           <ul>
-            {agents.map((name) => (
+            {agents.map((a) => (
               <AgentRow
-                key={name}
-                name={name}
-                active={selectedAgent === name}
-                onClick={() => onSelectAgent(name)}
+                key={a.name}
+                info={a}
+                active={selectedAgent === a.name}
+                onClick={() => onSelectAgent(a.name)}
               />
             ))}
           </ul>
         )}
       </Section>
 
-      {/* Footer */}
       <div className="border-t border-[var(--color-line)] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <ConnectionPill state={connection} />
@@ -192,20 +181,21 @@ function RecentEmpty() {
 }
 
 function AgentRow({
-  name,
+  info,
   active,
   onClick,
 }: {
-  name: string
+  info: AgentInfo
   active: boolean
   onClick: () => void
 }) {
+  const isTeam = info.kind === 'supervisor'
   return (
     <li>
       <button
         onClick={onClick}
         className={cn(
-          'group relative flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left',
+          'group relative flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left',
           'transition-colors duration-100',
           active ? 'bg-[var(--color-mute-2)]' : 'hover:bg-[var(--color-mute)]',
         )}
@@ -213,23 +203,41 @@ function AgentRow({
         {active && (
           <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
         )}
-        <Avatar name={name} role="agent" size="xs" />
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate text-[12.5px] font-semibold',
-            active
-              ? 'text-[var(--color-ink)]'
-              : 'text-[var(--color-ink-soft)] group-hover:text-[var(--color-ink)]',
+        <Avatar name={info.name} role="agent" size="xs" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                'truncate text-[12.5px] font-semibold',
+                active
+                  ? 'text-[var(--color-ink)]'
+                  : 'text-[var(--color-ink-soft)] group-hover:text-[var(--color-ink)]',
+              )}
+            >
+              {info.name}
+            </span>
+            {isTeam && (
+              <span
+                title={`팀: ${info.delegates_to.join(', ')}`}
+                className="inline-flex items-center gap-0.5 rounded-sm border border-[var(--color-brand)]/30 bg-[var(--color-brand-soft)] px-1 py-0 text-[9px] font-bold uppercase tracking-wider text-[var(--color-brand-ink)]"
+              >
+                <Users className="h-2.5 w-2.5 stroke-[2]" />
+                팀
+              </span>
+            )}
+          </span>
+          {info.description && (
+            <span className="break-keep mt-0.5 block truncate text-[10.5px] leading-tight text-[var(--color-ink-faint)]">
+              {info.description}
+            </span>
           )}
-        >
-          {name}
         </span>
         {active ? (
-          <span className="font-mono text-[9.5px] uppercase tracking-wider text-[var(--color-brand)]">
+          <span className="font-mono mt-0.5 text-[9.5px] uppercase tracking-wider text-[var(--color-brand)]">
             현재
           </span>
         ) : (
-          <ChevronRight className="h-3 w-3 stroke-[1.75] text-[var(--color-ink-ghost)] opacity-0 group-hover:opacity-100" />
+          <ChevronRight className="mt-1 h-3 w-3 stroke-[1.75] text-[var(--color-ink-ghost)] opacity-0 group-hover:opacity-100" />
         )}
       </button>
     </li>

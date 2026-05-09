@@ -13,8 +13,17 @@ app.include_router(chat_router)
 
 @app.get("/health")
 def health() -> dict[str, object]:
+    agents = load_agents()
     return {
         "status": "ok",
         "models": sorted(load_registry().models),
-        "agents": sorted(load_agents()),
+        "agents": [
+            {
+                "name": d.config.name,
+                "kind": d.config.kind,
+                "description": d.config.description,
+                "delegates_to": d.config.delegates_to,
+            }
+            for d in agents.values()
+        ],
     }

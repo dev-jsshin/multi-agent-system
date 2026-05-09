@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { MessageList } from './components/MessageList'
@@ -12,12 +12,23 @@ export default function App() {
   const [draft, setDraft] = useState('')
   const chat = useChat({ agent: agent ?? '' })
 
-  // Default-select the first agent once /health resolves
+  // Hide sub-agents that are only reachable through a supervisor — the
+  // user picks the supervisor and the routing happens server-side.
+  const visibleAgents = useMemo(() => {
+    const allAgents = health?.agents ?? []
+    const delegated = new Set(
+      allAgents.flatMap((a) => a.delegates_to ?? []),
+    )
+    return allAgents.filter((a) => !delegated.has(a.name))
+  }, [health])
+
+  // Default-select once /health resolves; prefer a supervisor.
   useEffect(() => {
-    if (!agent && health?.agents.length) {
-      setAgent(health.agents[0]!)
+    if (!agent && visibleAgents.length) {
+      const supervisor = visibleAgents.find((a) => a.kind === 'supervisor')
+      setAgent((supervisor ?? visibleAgents[0]!).name)
     }
-  }, [agent, health])
+  }, [agent, visibleAgents])
 
   // ⌘/Ctrl + N starts a new conversation
   useEffect(() => {
@@ -53,7 +64,7 @@ export default function App() {
   return (
     <div className="flex h-full w-full bg-[var(--color-canvas)]">
       <Sidebar
-        agents={health?.agents ?? []}
+        agents={visibleAgents}
         selectedAgent={agent}
         onSelectAgent={handleSelectAgent}
         onNewConversation={handleNewConversation}

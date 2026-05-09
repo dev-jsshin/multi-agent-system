@@ -80,6 +80,8 @@ function parseEvent(raw: string): StreamEvent | null {
   switch (event) {
     case 'thread':
       return { type: 'thread', data }
+    case 'agent_step':
+      return { type: 'agent_step', data }
     case 'token':
       return { type: 'token', data }
     case 'error': {

@@ -1,0 +1,6 @@
+name: researcher
+kind: agent
+model: gemini-pro
+temperature: 0.4
+prompt: prompt.md
+description: 사실 확인, 요약, 정보 종합 전문 에이전트.

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AgentConfig(BaseModel):
@@ -19,6 +20,11 @@ class AgentConfig(BaseModel):
     temperature: float = 0.0
     prompt: str = "prompt.md"
     description: str | None = None
+    # Workflow role:
+    #   - "agent"      → leaf node, runs a ReAct agent and answers the user
+    #   - "supervisor" → routes to a sub-agent listed in `delegates_to`
+    kind: Literal["agent", "supervisor"] = "agent"
+    delegates_to: list[str] = Field(default_factory=list)
 
 
 class AgentDefinition(BaseModel):
