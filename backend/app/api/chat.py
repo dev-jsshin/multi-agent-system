@@ -17,7 +17,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from backend.agent_core import get_runner
+from app.agent_core import get_runner
 
 router = APIRouter()
 

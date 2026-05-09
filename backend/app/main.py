@@ -1,9 +1,9 @@
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
-from backend.agent_core import load_agents
-from backend.api.chat import router as chat_router
-from backend.llm import load_registry
+from app.agent_core import load_agents
+from app.api.chat import router as chat_router
+from app.llm import load_registry
 
 load_dotenv()
 

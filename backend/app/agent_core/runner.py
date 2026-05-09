@@ -13,8 +13,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
-from backend.agent_core.registry import get_agent
-from backend.llm.factory import build_chat_model
+from app.agent_core.registry import get_agent
+from app.llm.factory import build_chat_model
 
 _checkpointer = MemorySaver()
 
