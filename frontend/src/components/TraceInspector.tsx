@@ -13,18 +13,16 @@ import {
 } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import {
-  CheckCircle2,
-  CircleDashed,
+  Check,
+  ChevronRight,
   CircleDot,
   Code2,
   Compass,
   GitBranch,
   Layers,
-  Loader2,
   PenLine,
   Search,
   Sparkles,
-  Square,
   TriangleAlert,
   Workflow,
   X,
@@ -38,7 +36,14 @@ interface TraceInspectorProps {
   runnable: string | null
   activeNode: string | null
   busy: boolean
-  onClose: () => void
+  /** Closer for the right-rail variant; omit when embedded in a section. */
+  onClose?: () => void
+  /**
+   * 'panel' (default): floating right-rail style with own background +
+   * left border + close button.
+   * 'embedded': fills the parent container, no border / no close.
+   */
+  variant?: 'panel' | 'embedded'
 }
 
 type RunStatus = 'idle' | 'running' | 'done' | 'errored'
@@ -54,15 +59,16 @@ interface NodeData extends Record<string, unknown> {
   endBurst?: boolean
 }
 
-const NODE_W = 200
-const NODE_H_AGENT = 64
-const NODE_H_SENTINEL = 36
+const NODE_W = 192
+const NODE_H_AGENT = 56
+const NODE_H_SENTINEL = 32
 
 /* ─────────────────────────────────────────────────────────────────
-   Trace inspector — Dify-style live workflow telemetry
-   React Flow canvas + Dagre auto-layout + custom Dify-ish node
-   cards. Active node spins; completed nodes get a sky-soft fill;
-   the END pill bursts once when a run finishes.
+   Trace inspector — modernized topology viewer
+   • pill-style nodes (single line, single icon, soft palette)
+   • bezier edges, animated dashed flow into the active target
+   • hover peek surfaces node description without cluttering at rest
+   • end pill bursts when the run completes
    ───────────────────────────────────────────────────────────────── */
 export function TraceInspector(props: TraceInspectorProps) {
   return (
@@ -77,6 +83,7 @@ function InspectorBody({
   activeNode,
   busy,
   onClose,
+  variant = 'panel',
 }: TraceInspectorProps) {
   const [graph, setGraph] = useState<GraphInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -85,7 +92,6 @@ function InspectorBody({
   const prevBusyRef = useRef(busy)
   const rf = useReactFlow()
 
-  /* Fetch graph on runnable change */
   useEffect(() => {
     if (!runnable) {
       setGraph(null)
@@ -101,20 +107,16 @@ function InspectorBody({
     return () => ac.abort()
   }, [runnable])
 
-  /* Reset traces on runnable change */
   useEffect(() => {
     setHistory([])
     setEndBurst(false)
   }, [runnable])
 
-  /* Track active node history */
   useEffect(() => {
     if (!activeNode) return
     setHistory((h) => (h[h.length - 1] === activeNode ? h : [...h, activeNode]))
   }, [activeNode])
 
-  /* End-of-run burst: fires once when busy transitions true → false
-     with at least one node executed in this turn. */
   useEffect(() => {
     if (prevBusyRef.current && !busy && history.length > 0) {
       setEndBurst(true)
@@ -124,16 +126,14 @@ function InspectorBody({
     prevBusyRef.current = busy
   }, [busy, history.length])
 
-  /* Compute React Flow nodes + edges (with statuses + layout) */
   const { nodes, edges } = useMemo(() => {
     if (!graph) return { nodes: [], edges: [] }
     return buildFlow({ graph, activeNode, history, busy, endBurst })
   }, [graph, activeNode, history, busy, endBurst])
 
-  /* Re-fit canvas on layout changes */
   useEffect(() => {
     if (!nodes.length) return
-    const t = window.setTimeout(() => rf.fitView({ padding: 0.18, duration: 280 }), 80)
+    const t = window.setTimeout(() => rf.fitView({ padding: 0.22, duration: 320 }), 80)
     return () => window.clearTimeout(t)
   }, [nodes, rf])
 
@@ -145,20 +145,20 @@ function InspectorBody({
         ? 'done'
         : 'idle'
 
+  const containerClass =
+    variant === 'embedded'
+      ? 'flex h-full w-full flex-col bg-[var(--color-canvas)]'
+      : 'flex h-full w-[340px] flex-col border-l border-[var(--color-line)] bg-[var(--color-canvas)]'
+
   return (
-    <aside
-      className="flex h-full w-[340px] flex-col border-l border-[var(--color-line)] bg-[var(--color-rail)]"
-      aria-label="트레이스 인스펙터"
-    >
-      <Header graph={graph} status={runStatus} onClose={onClose} />
-      {graph && !error && (
-        <MetaStrip graph={graph} history={history} status={runStatus} />
-      )}
+    <aside className={containerClass} aria-label="트레이스 인스펙터">
+      <PanelHeader graph={graph} status={runStatus} onClose={onClose} />
+      {graph && !error && <MetaStrip graph={graph} history={history} status={runStatus} />}
       {graph && history.length > 0 && (
         <PathBreadcrumb history={history} activeNode={activeNode} />
       )}
 
-      <div className="relative flex-1 bg-[var(--color-rail)]">
+      <div className="relative flex-1 overflow-hidden">
         {error ? (
           <ErrorState message={error} />
         ) : !graph ? (
@@ -170,22 +170,20 @@ function InspectorBody({
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             fitView
-            fitViewOptions={{ padding: 0.18 }}
+            fitViewOptions={{ padding: 0.22 }}
             proOptions={{ hideAttribution: true }}
             nodesDraggable={false}
             nodesConnectable={false}
             elementsSelectable={false}
             zoomOnDoubleClick={false}
-            minZoom={0.4}
+            panOnScroll
+            minZoom={0.45}
             maxZoom={1.6}
-            defaultEdgeOptions={{
-              type: 'smoothstep',
-              animated: false,
-            }}
+            defaultEdgeOptions={{ type: 'bezier', animated: false }}
           >
             <Background
               variant={BackgroundVariant.Dots}
-              gap={14}
+              gap={16}
               size={1}
               color="var(--color-line)"
             />
@@ -193,43 +191,45 @@ function InspectorBody({
         )}
       </div>
 
-      <Footer graph={graph} activeNode={activeNode} status={runStatus} />
+      <PanelFooter graph={graph} activeNode={activeNode} status={runStatus} />
     </aside>
   )
 }
 
 /* ────────────── header / meta / footer ────────────── */
 
-function Header({
+function PanelHeader({
   graph,
   status,
   onClose,
 }: {
   graph: GraphInfo | null
   status: RunStatus
-  onClose: () => void
+  onClose?: () => void
 }) {
   return (
-    <header className="flex h-14 items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-rail)] px-4">
+    <header className="flex h-12 items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         <KindGlyph kind={graph?.kind} status={status} />
         <div className="min-w-0">
-          <code className="font-mono block truncate text-[12.5px] font-semibold leading-tight text-[var(--color-ink)]">
+          <div className="font-mono truncate text-[12px] font-bold leading-tight text-[var(--color-ink)]">
             {graph?.name ?? '—'}
-          </code>
-          <span className="font-mono mt-0.5 block text-[9px] uppercase tracking-[0.18em] text-[var(--color-ink-faint)]">
+          </div>
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
             {kindLabel(graph?.kind)}
-          </span>
+          </div>
         </div>
       </div>
-      <button
-        onClick={onClose}
-        className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"
-        aria-label="닫기"
-        title="닫기"
-      >
-        <X className="h-3.5 w-3.5 stroke-[1.75]" />
-      </button>
+      {onClose && (
+        <button
+          onClick={onClose}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"
+          aria-label="닫기"
+          title="닫기"
+        >
+          <X className="h-3.5 w-3.5 stroke-[1.75]" />
+        </button>
+      )}
     </header>
   )
 }
@@ -245,10 +245,10 @@ function MetaStrip({
 }) {
   const totalNodes = graph.nodes.filter((n) => n.kind !== 'sentinel').length
   return (
-    <div className="flex items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-rail)] px-4 py-2">
-      <div className="flex items-center gap-3">
-        <Stat label="노드" value={String(totalNodes)} />
-        <Stat label="실행" value={String(history.length)} />
+    <div className="flex items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-2">
+      <div className="flex items-center gap-3.5">
+        <Stat label="노드" value={totalNodes} />
+        <Stat label="실행" value={history.length} />
       </div>
       <StatusPill status={status} />
     </div>
@@ -256,28 +256,25 @@ function MetaStrip({
 }
 
 function StatusPill({ status }: { status: RunStatus }) {
-  const map: Record<
-    RunStatus,
-    { label: string; cls: string; dotCls: string }
-  > = {
+  const map: Record<RunStatus, { label: string; cls: string; dotCls: string }> = {
     running: {
-      label: 'live',
-      cls: 'text-[var(--color-brand)]',
+      label: '실시간',
+      cls: 'text-[var(--color-brand)] bg-[var(--color-brand-soft)]',
       dotCls: 'bg-[var(--color-brand)] status-pulse',
     },
     done: {
-      label: 'done',
-      cls: 'text-[var(--color-go)]',
+      label: '완료',
+      cls: 'text-[var(--color-go)] bg-[var(--color-go)]/10',
       dotCls: 'bg-[var(--color-go)]',
     },
     errored: {
-      label: 'error',
-      cls: 'text-[var(--color-stop)]',
+      label: '오류',
+      cls: 'text-[var(--color-stop)] bg-[var(--color-stop)]/10',
       dotCls: 'bg-[var(--color-stop)]',
     },
     idle: {
-      label: 'idle',
-      cls: 'text-[var(--color-ink-faint)]',
+      label: '대기',
+      cls: 'text-[var(--color-ink-faint)] bg-[var(--color-mute)]',
       dotCls: 'bg-[var(--color-ink-ghost)]',
     },
   }
@@ -285,7 +282,7 @@ function StatusPill({ status }: { status: RunStatus }) {
   return (
     <span
       className={cn(
-        'font-mono inline-flex items-center gap-1.5 text-[9.5px] uppercase tracking-[0.18em]',
+        'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em]',
         c.cls,
       )}
     >
@@ -295,7 +292,20 @@ function StatusPill({ status }: { status: RunStatus }) {
   )
 }
 
-function Footer({
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-baseline gap-1">
+      <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
+        {label}
+      </span>
+      <span className="font-mono text-[12px] font-bold tabular-nums text-[var(--color-ink)]">
+        {value}
+      </span>
+    </div>
+  )
+}
+
+function PanelFooter({
   graph,
   activeNode,
   status,
@@ -304,43 +314,30 @@ function Footer({
   activeNode: string | null
   status: RunStatus
 }) {
+  const hint =
+    status === 'running'
+      ? activeNode ?? '시작 중'
+      : status === 'done'
+        ? '완료'
+        : graph
+          ? '대기'
+          : '—'
+  const hintCls =
+    status === 'running'
+      ? 'text-[var(--color-brand-ink)]'
+      : status === 'done'
+        ? 'text-[var(--color-go)]'
+        : 'text-[var(--color-ink-ghost)]'
+
   return (
-    <footer className="border-t border-[var(--color-line)] bg-[var(--color-rail)] px-4 py-2">
-      <div className="font-mono flex items-center justify-between text-[9.5px] uppercase tracking-[0.16em] text-[var(--color-ink-faint)]">
-        <span>실시간 트레이스</span>
-        <span
-          className={cn(
-            'truncate',
-            status === 'running'
-              ? 'text-[var(--color-brand)]'
-              : status === 'done'
-                ? 'text-[var(--color-go)]'
-                : 'text-[var(--color-ink-ghost)]',
-          )}
-        >
-          {status === 'running'
-            ? (activeNode ?? '시작 중')
-            : status === 'done'
-              ? '완료'
-              : graph
-                ? '대기'
-                : '—'}
+    <footer className="border-t border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
+          현재
         </span>
+        <span className={cn('font-mono truncate text-[11px] font-semibold', hintCls)}>{hint}</span>
       </div>
     </footer>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline gap-1">
-      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[var(--color-ink-faint)]">
-        {label}
-      </span>
-      <span className="font-mono text-[11.5px] font-bold tabular-nums text-[var(--color-ink)]">
-        {value}
-      </span>
-    </div>
   )
 }
 
@@ -352,10 +349,12 @@ function PathBreadcrumb({
   activeNode: string | null
 }) {
   return (
-    <div className="border-b border-[var(--color-line)] bg-[var(--color-rail)] px-4 py-2">
-      <div className="font-mono mb-1 flex items-center gap-1.5 text-[9px] uppercase tracking-[0.18em] text-[var(--color-ink-faint)]">
-        <Sparkles className="h-2.5 w-2.5 stroke-[2]" />
-        실행 경로
+    <div className="border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-2">
+      <div className="mb-1 flex items-center gap-1.5">
+        <Sparkles className="h-2.5 w-2.5 stroke-[2] text-[var(--color-brand)]" />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
+          실행 경로
+        </span>
       </div>
       <div className="scrollbar-thin -mx-1 flex items-center gap-1 overflow-x-auto px-1">
         {history.map((id, i) => {
@@ -363,18 +362,18 @@ function PathBreadcrumb({
           return (
             <Fragment key={`${id}-${i}`}>
               {i > 0 && (
-                <span className="text-[10px] text-[var(--color-ink-ghost)]">›</span>
+                <ChevronRight className="h-2.5 w-2.5 flex-shrink-0 stroke-[2] text-[var(--color-ink-ghost)]" />
               )}
-              <code
+              <span
                 className={cn(
-                  'font-mono whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px]',
+                  'font-mono whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors',
                   current
                     ? 'bg-[var(--color-brand)] text-white shadow-brand-glow'
                     : 'bg-[var(--color-mute)] text-[var(--color-ink-soft)]',
                 )}
               >
                 {id}
-              </code>
+              </span>
             </Fragment>
           )
         })}
@@ -386,21 +385,20 @@ function PathBreadcrumb({
 /* ────────────── React Flow node types ────────────── */
 
 const NODE_TYPES = {
-  dify: DifyNode,
+  pill: PillNode,
   sentinel: SentinelNode,
 }
 
 const EDGE_TYPES = {}
 
-/* Hash → palette so each leaf agent gets a stable identity color */
 const PALETTE = [
-  { bg: '#E0F2FE', fg: '#0369A1' }, // sky
-  { bg: '#CFFAFE', fg: '#155E75' }, // cyan
-  { bg: '#CCFBF1', fg: '#115E59' }, // teal
-  { bg: '#DBEAFE', fg: '#1E40AF' }, // blue
-  { bg: '#E0E7FF', fg: '#4338CA' }, // indigo
-  { bg: '#D1FAE5', fg: '#065F46' }, // emerald
-  { bg: '#FCE7F3', fg: '#9D174D' }, // pink
+  { bg: '#E0F2FE', fg: '#0369A1' },
+  { bg: '#CFFAFE', fg: '#155E75' },
+  { bg: '#CCFBF1', fg: '#115E59' },
+  { bg: '#DBEAFE', fg: '#1E40AF' },
+  { bg: '#E0E7FF', fg: '#4338CA' },
+  { bg: '#D1FAE5', fg: '#065F46' },
+  { bg: '#FCE7F3', fg: '#9D174D' },
 ] as const
 
 function hash(s: string): number {
@@ -419,63 +417,107 @@ function iconForAgent(agent: string | undefined, kind: NodeData['kind']): Lucide
   return Layers
 }
 
-function DifyNode({ data }: NodeProps<RFNode<NodeData>>) {
+function PillNode({ data }: NodeProps<RFNode<NodeData>>) {
   const isActive = data.status === 'active'
   const isComplete = data.status === 'complete'
-
-  const palette = data.kind === 'supervisor'
-    ? { bg: '#E0F2FE', fg: '#0C4A6E' }
-    : PALETTE[hash(data.agent ?? data.label) % PALETTE.length]!
-
+  const palette =
+    data.kind === 'supervisor'
+      ? { bg: '#E0F2FE', fg: '#0C4A6E' }
+      : PALETTE[hash(data.agent ?? data.label) % PALETTE.length]!
   const Icon = iconForAgent(data.agent, data.kind)
 
   return (
-    <div className={cn('relative', isActive && 'node-pop')}>
+    <div className={cn('group/node relative', isActive && 'node-pop')}>
       <Handle type="target" position={Position.Top} isConnectable={false} />
+
+      {/* Active halo */}
+      {isActive && (
+        <div
+          aria-hidden="true"
+          className="node-halo pointer-events-none absolute -inset-1.5 rounded-[18px] bg-[var(--color-brand-soft)]"
+        />
+      )}
+
       <div
         className={cn(
-          'flex w-[200px] items-center gap-2.5 rounded-xl border bg-[var(--color-surface)] px-2.5 py-2 transition-all duration-200',
+          'relative flex w-[192px] items-center gap-2.5 rounded-2xl border bg-[var(--color-surface)] px-3 py-2 transition-all duration-200',
           isActive &&
-            'border-[var(--color-brand)] shadow-brand-glow',
+            'border-[var(--color-brand)] ring-2 ring-[var(--color-brand-soft)] ring-offset-1 ring-offset-[var(--color-canvas)]',
           isComplete &&
-            'border-[var(--color-brand)]/45 bg-[var(--color-brand-soft)]/40',
-          !isActive && !isComplete && 'border-[var(--color-line)]',
+            'border-[var(--color-brand)]/35 bg-[var(--color-brand-soft)]/35',
+          !isActive && !isComplete && 'border-[var(--color-line)] hover:border-[var(--color-line-strong)]',
         )}
       >
         <div
-          className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-lg"
+          className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-lg"
           style={{ background: palette.bg, color: palette.fg }}
         >
-          <Icon className="h-4 w-4 stroke-[1.75]" />
+          <Icon className="h-3.5 w-3.5 stroke-[1.75]" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-1.5">
-            <span
-              className={cn(
-                'truncate text-[12.5px] font-bold tracking-tight leading-tight',
-                isActive
-                  ? 'text-[var(--color-brand-deep)]'
-                  : 'text-[var(--color-ink)]',
-              )}
-            >
-              {data.label}
-            </span>
-            {data.kind === 'supervisor' && (
-              <span className="font-mono shrink-0 rounded-sm bg-[var(--color-brand-soft)] px-1 py-0 text-[8.5px] font-bold uppercase tracking-wider text-[var(--color-brand-deep)]">
-                SUP
-              </span>
+          <div
+            className={cn(
+              'truncate text-[12.5px] font-bold tracking-tight leading-tight',
+              isActive ? 'text-[var(--color-brand-deep)]' : 'text-[var(--color-ink)]',
             )}
+          >
+            {data.label}
           </div>
-          <div className="font-mono mt-0.5 truncate text-[9.5px] text-[var(--color-ink-faint)]">
-            {data.agent && data.agent !== data.label
-              ? `↳ ${data.agent}`
-              : nodeKindCaption(data.kind, data.status)}
+          {data.agent && data.agent !== data.label && (
+            <div className="font-mono mt-px truncate text-[10px] text-[var(--color-ink-faint)]">
+              {data.agent}
+            </div>
+          )}
+        </div>
+        <NodeStateMark status={data.status} />
+      </div>
+
+      {/* Hover peek — surfaces description without cluttering the resting node */}
+      {data.description && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute left-1/2 top-full z-30 mt-1 w-[200px] -translate-x-1/2',
+            'opacity-0 translate-y-1 transition-all duration-150',
+            'group-hover/node:opacity-100 group-hover/node:translate-y-0',
+          )}
+        >
+          <div className="break-keep rounded-md border border-[var(--color-line)] bg-[var(--color-ink)] px-2 py-1.5 text-[10.5px] leading-snug text-white shadow-pop">
+            {data.description}
           </div>
         </div>
-        <StatusBadge status={data.status} />
-      </div>
+      )}
+
       <Handle type="source" position={Position.Bottom} isConnectable={false} />
     </div>
+  )
+}
+
+function NodeStateMark({ status }: { status: NodeStatus }) {
+  if (status === 'active') {
+    return (
+      <span
+        aria-label="실행 중"
+        className="relative flex h-2 w-2 flex-shrink-0 items-center justify-center"
+      >
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-brand)] opacity-60" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-brand)]" />
+      </span>
+    )
+  }
+  if (status === 'complete') {
+    return (
+      <Check
+        aria-label="완료"
+        className="h-3 w-3 flex-shrink-0 stroke-[2.5] text-[var(--color-brand)]"
+      />
+    )
+  }
+  return (
+    <span
+      aria-label="대기"
+      className="inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[var(--color-ink-ghost)]/60"
+    />
   )
 }
 
@@ -489,18 +531,18 @@ function SentinelNode({ data }: NodeProps<RFNode<NodeData>>) {
       <Handle type="target" position={Position.Top} isConnectable={false} />
       <div
         className={cn(
-          'font-mono inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[9.5px] uppercase tracking-[0.2em] transition-all duration-300',
+          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] transition-all duration-300',
           isLit
-            ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white'
-            : 'border-dashed border-[var(--color-line-strong)] bg-[var(--color-canvas)] text-[var(--color-ink-faint)]',
+            ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white shadow-brand-glow'
+            : 'border-dashed border-[var(--color-line-strong)] bg-[var(--color-surface)] text-[var(--color-ink-faint)]',
           burst && 'end-burst',
         )}
       >
         {isEnd ? (
           isLit ? (
-            <CheckCircle2 className="h-3 w-3 stroke-[2]" />
+            <Check className="h-2.5 w-2.5 stroke-[2.5]" />
           ) : (
-            <Square className="h-2.5 w-2.5 fill-current opacity-50" />
+            <CircleDot className="h-2.5 w-2.5 stroke-[2]" />
           )
         ) : (
           <CircleDot className="h-2.5 w-2.5 stroke-[2]" />
@@ -512,38 +554,6 @@ function SentinelNode({ data }: NodeProps<RFNode<NodeData>>) {
   )
 }
 
-function StatusBadge({ status }: { status: NodeStatus }) {
-  if (status === 'active') {
-    return (
-      <Loader2
-        className="spin-slow h-3.5 w-3.5 flex-shrink-0 stroke-[2.25] text-[var(--color-brand)]"
-        aria-label="실행 중"
-      />
-    )
-  }
-  if (status === 'complete') {
-    return (
-      <CheckCircle2
-        className="h-3.5 w-3.5 flex-shrink-0 stroke-[2] text-[var(--color-brand)]/80"
-        aria-label="완료"
-      />
-    )
-  }
-  return (
-    <CircleDashed
-      className="h-3.5 w-3.5 flex-shrink-0 stroke-[1.5] text-[var(--color-ink-ghost)]"
-      aria-label="대기"
-    />
-  )
-}
-
-function nodeKindCaption(kind: NodeData['kind'], status: NodeStatus): string {
-  if (kind === 'supervisor') {
-    return status === 'active' ? '라우팅 중…' : '라우터'
-  }
-  return status === 'active' ? '실행 중…' : status === 'complete' ? '완료' : '대기'
-}
-
 /* ────────────── empty / loading / error ────────────── */
 
 function LoadingState() {
@@ -551,10 +561,10 @@ function LoadingState() {
     <div className="flex h-full flex-col items-center justify-center gap-3">
       <div className="relative h-7 w-7">
         <div className="absolute inset-0 rounded-full border-2 border-[var(--color-brand-soft)]" />
-        <div className="absolute inset-0 spin-slow rounded-full border-2 border-transparent border-t-[var(--color-brand)]" />
+        <div className="spin-slow absolute inset-0 rounded-full border-2 border-transparent border-t-[var(--color-brand)]" />
       </div>
-      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-ink-faint)]">
-        그래프 로딩 중
+      <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
+        그래프 불러오는 중
       </span>
     </div>
   )
@@ -565,18 +575,16 @@ function ErrorState({ message }: { message: string }) {
     <div className="flex h-full flex-col items-start justify-center gap-2 px-5 py-6">
       <div className="flex items-center gap-2 text-[var(--color-stop)]">
         <TriangleAlert className="h-3.5 w-3.5 stroke-[1.75]" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em]">
           그래프 로드 실패
         </span>
       </div>
-      <p className="break-keep text-[11.5px] leading-snug text-[var(--color-ink-soft)]">
-        {message}
-      </p>
+      <p className="break-keep text-[11.5px] leading-snug text-[var(--color-ink-soft)]">{message}</p>
     </div>
   )
 }
 
-/* ────────────── flow build (nodes + edges with statuses + dagre layout) ────────────── */
+/* ────────────── flow build ────────────── */
 
 interface BuildArgs {
   graph: GraphInfo
@@ -586,33 +594,24 @@ interface BuildArgs {
   endBurst: boolean
 }
 
-function buildFlow({
-  graph,
-  activeNode,
-  history,
-  busy,
-  endBurst,
-}: BuildArgs): { nodes: RFNode<NodeData>[]; edges: Edge[] } {
+function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
+  nodes: RFNode<NodeData>[]
+  edges: Edge[]
+} {
   const isSupervisor = graph.kind === 'supervisor'
   const supervisorId = isSupervisor
     ? graph.nodes.find((n) => n.kind === 'supervisor')?.id
     : null
 
-  /* Build raw nodes (no positions yet) */
   const raw: RFNode<NodeData>[] = graph.nodes.map((n) => {
-    const status = computeNodeStatus({
-      n,
-      activeNode,
-      history,
-      busy,
-    })
+    const status = computeNodeStatus({ n, activeNode, history, busy })
     if (n.kind === 'sentinel') {
       return {
         id: n.id,
         type: 'sentinel',
         position: { x: 0, y: 0 },
         data: {
-          label: n.label || (n.id === '__start__' ? 'start' : 'end'),
+          label: n.label || (n.id === '__start__' ? '시작' : '끝'),
           kind: 'sentinel',
           sentinel: n.id === '__start__' ? 'start' : 'end',
           status,
@@ -622,7 +621,7 @@ function buildFlow({
     }
     return {
       id: n.id,
-      type: 'dify',
+      type: 'pill',
       position: { x: 0, y: 0 },
       data: {
         label: n.label,
@@ -634,7 +633,6 @@ function buildFlow({
     }
   })
 
-  /* Build edges with status-driven styling */
   const edges: Edge[] = graph.edges.map((e, i) => {
     const isConditional = !!e.conditional
     const targetActive = busy && activeNode === e.to
@@ -657,17 +655,18 @@ function buildFlow({
       id: `e-${i}-${e.from}-${e.to}`,
       source: e.from,
       target: e.to,
-      type: 'smoothstep',
+      type: 'bezier',
       animated: isActiveEdge,
       style: {
         stroke: color,
-        strokeWidth: isActiveEdge ? 2 : 1.5,
-        strokeDasharray: isConditional && !isCompleteEdge ? '4 4' : undefined,
+        strokeWidth: isActiveEdge ? 2 : 1.25,
+        strokeLinecap: 'round',
+        strokeDasharray:
+          isActiveEdge ? '6 5' : isConditional && !isCompleteEdge ? '4 4' : undefined,
       },
     }
   })
 
-  /* Dagre layout */
   const positioned = layout(raw, edges)
   return { nodes: positioned, edges }
 }
@@ -689,19 +688,15 @@ function computeNodeStatus({
   }
   if (n.id === activeNode) return 'active'
   if (history.includes(n.id)) return 'complete'
-  // Supervisor specifically: once any leaf is touched, mark supervisor complete
   if (n.kind === 'supervisor' && history.length > 0) return 'complete'
   if (n.kind === 'supervisor' && busy && history.length === 0) return 'active'
   return 'idle'
 }
 
-function layout(
-  nodes: RFNode<NodeData>[],
-  edges: Edge[],
-): RFNode<NodeData>[] {
+function layout(nodes: RFNode<NodeData>[], edges: Edge[]): RFNode<NodeData>[] {
   const g = new dagre.graphlib.Graph()
   g.setDefaultEdgeLabel(() => ({}))
-  g.setGraph({ rankdir: 'TB', ranksep: 56, nodesep: 28, marginx: 20, marginy: 20 })
+  g.setGraph({ rankdir: 'TB', ranksep: 80, nodesep: 48, marginx: 24, marginy: 24 })
 
   nodes.forEach((n) => {
     const h = n.type === 'sentinel' ? NODE_H_SENTINEL : NODE_H_AGENT
@@ -739,17 +734,17 @@ function KindGlyph({
           ? Layers
           : status === 'running'
             ? CircleDot
-            : CircleDashed
+            : Layers
 
   return (
     <div
       className={cn(
-        'grid h-7 w-7 flex-shrink-0 place-items-center rounded-md border',
+        'grid h-7 w-7 flex-shrink-0 place-items-center rounded-md',
         status === 'running'
-          ? 'border-[var(--color-brand)]/40 bg-[var(--color-brand-soft)] text-[var(--color-brand)] shadow-brand-glow'
+          ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
           : status === 'done'
-            ? 'border-[var(--color-go)]/40 bg-[var(--color-surface)] text-[var(--color-go)]'
-            : 'border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-soft)]',
+            ? 'bg-[var(--color-go)]/10 text-[var(--color-go)]'
+            : 'bg-[var(--color-mute)] text-[var(--color-ink-soft)]',
       )}
     >
       <Icon className="h-3.5 w-3.5 stroke-[1.75]" />
@@ -766,6 +761,6 @@ function kindLabel(kind: GraphRunnableKind | undefined): string {
     case 'agent':
       return '단일 에이전트'
     default:
-      return '대기 중'
+      return '—'
   }
 }

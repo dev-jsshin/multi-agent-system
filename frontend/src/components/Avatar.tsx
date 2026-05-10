@@ -3,7 +3,7 @@ import { cn } from '@/lib/cn'
 interface AvatarProps {
   name: string
   role: 'user' | 'agent'
-  size?: 'xs' | 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
 }
 
 /**
@@ -46,7 +46,9 @@ export function Avatar({ name, role, size = 'md' }: AvatarProps) {
       ? 'h-6 w-6 text-[9.5px]'
       : size === 'sm'
         ? 'h-7 w-7 text-[10.5px]'
-        : 'h-9 w-9 text-[12px]'
+        : size === 'lg'
+          ? 'h-12 w-12 text-[15px] rounded-lg'
+          : 'h-9 w-9 text-[12px]'
 
   if (role === 'user') {
     return (

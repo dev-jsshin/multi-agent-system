@@ -7,6 +7,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from app.agent_core import load_agents
 from app.api.chat import router as chat_router
 from app.api.graph import router as graph_router
+from app.api.mcp import router as mcp_router
 from app.api.threads import router as threads_router
 from app.graph import set_checkpointer
 from app.llm import load_registry
@@ -46,6 +47,7 @@ app = FastAPI(title="Multi-Agent System", lifespan=lifespan)
 app.include_router(chat_router)
 app.include_router(graph_router)
 app.include_router(threads_router)
+app.include_router(mcp_router)
 
 
 @app.get("/health")

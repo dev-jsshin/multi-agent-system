@@ -5,6 +5,7 @@ export interface AgentInfo {
   kind: AgentKind
   description: string | null
   delegates_to: string[]
+  mcp_servers?: string[]
 }
 
 export interface WorkflowNodeInfo {
@@ -123,3 +124,25 @@ export type StreamEvent =
   | { type: 'done' }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline'
+
+export interface MCPTool {
+  name: string
+  description: string
+}
+
+export interface MCPServer {
+  name: string
+  transport: 'stdio' | 'sse' | 'streamable_http'
+  description: string | null
+  available: boolean
+  error: string | null
+  command: string | null
+  args: string[] | null
+  url: string | null
+  tools: MCPTool[]
+  consumers: string[]
+}
+
+export interface MCPCatalog {
+  servers: MCPServer[]
+}

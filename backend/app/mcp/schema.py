@@ -25,6 +25,11 @@ class MCPServerConfig(BaseModel):
 
     description: str | None = None
 
+    # Optional Korean overrides for individual tool descriptions. Keyed
+    # by tool name. When present, takes precedence over the description
+    # the MCP server itself supplies (which is usually English).
+    tool_descriptions: dict[str, str] = Field(default_factory=dict)
+
 
 class MCPCatalog(BaseModel):
     servers: dict[str, MCPServerConfig] = Field(default_factory=dict)

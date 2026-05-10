@@ -2,6 +2,7 @@ import { memo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
+import { CodeBlock } from './CodeBlock'
 
 interface MarkdownProps {
   children: string
@@ -78,18 +79,7 @@ const components: Components = {
     const isBlock = (className ?? '').startsWith('language-')
     if (isBlock) {
       const lang = className!.replace(/^language-/, '')
-      return (
-        <pre className="my-3 max-w-full overflow-x-auto rounded-md border border-[var(--color-line)] bg-[var(--color-rail)] scrollbar-thin">
-          <div className="sticky left-0 flex items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-rail)] px-3 py-1">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-faint)]">
-              {lang || 'code'}
-            </span>
-          </div>
-          <code className="font-mono block whitespace-pre px-3 py-2.5 text-[12.5px] leading-[1.6] text-[var(--color-ink)]">
-            {codeStr}
-          </code>
-        </pre>
-      )
+      return <CodeBlock code={codeStr} lang={lang} />
     }
     return (
       <code
@@ -100,6 +90,7 @@ const components: Components = {
       </code>
     )
   },
+  pre: ({ children }) => <>{children}</>,
   table: ({ children }) => (
     <div className="my-3 overflow-x-auto rounded-md border border-[var(--color-line)] scrollbar-thin">
       <table className="w-full border-collapse text-[13.5px]">{children}</table>

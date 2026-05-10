@@ -12,3 +12,19 @@ servers:
       - "@modelcontextprotocol/server-filesystem"
       - "~/agent-workspace"
     description: 격리된 ~/agent-workspace 안에서 파일 읽기·쓰기·탐색
+    # MCP 서버는 영어 설명을 노출하므로 사용자에게 보일 한국어 설명을 여기서 덮어씁니다.
+    tool_descriptions:
+      read_file: "파일 내용을 텍스트로 읽기 (deprecated, read_text_file 권장)"
+      read_text_file: "텍스트 파일 내용을 읽기. 다양한 인코딩과 상세한 오류 메시지 지원"
+      read_media_file: "이미지·오디오 파일을 base64 로 읽기"
+      read_multiple_files: "여러 파일을 한 번에 읽기. 한 파일이 실패해도 나머지는 계속 진행"
+      write_file: "파일에 내용을 새로 쓰거나 덮어쓰기. 기존 파일은 경고 없이 교체됨"
+      edit_file: "텍스트 파일을 줄 단위로 편집. diff 미리보기 지원"
+      create_directory: "새 디렉토리 만들기. 부모 디렉토리도 함께 생성"
+      list_directory: "디렉토리 내용 나열 ([FILE] / [DIR] 접두어로 구분)"
+      list_directory_with_sizes: "디렉토리 내용 + 파일 크기 표시"
+      directory_tree: "디렉토리 구조를 JSON 트리로 반환"
+      move_file: "파일·디렉토리 이동 또는 이름 변경"
+      search_files: "이름 패턴으로 파일·디렉토리 재귀 검색"
+      get_file_info: "파일 메타데이터 조회 (크기, 수정시각, 권한 등)"
+      list_allowed_directories: "이 서버가 접근 가능한 디렉토리 목록"

@@ -1,11 +1,17 @@
 import { useState } from 'react'
 import { Check, Copy, PanelRightClose, PanelRightOpen, Square } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import type { AgentInfo } from '@/types'
+import type { OrchestrationItem } from '@/lib/catalog'
+import { AgentPicker } from './AgentPicker'
 
 interface TopBarProps {
   agent: string | null
+  agents: AgentInfo[]
+  orchestrations: OrchestrationItem[]
   threadId: string | null
   busy: boolean
+  onSelectAgent: (name: string) => void
   onStop: () => void
   inspectorOpen: boolean
   onToggleInspector: () => void
@@ -13,8 +19,11 @@ interface TopBarProps {
 
 export function TopBar({
   agent,
+  agents,
+  orchestrations,
   threadId,
   busy,
+  onSelectAgent,
   onStop,
   inspectorOpen,
   onToggleInspector,
@@ -33,18 +42,15 @@ export function TopBar({
   }
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-canvas)] px-6">
+    <header className="flex h-14 items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-canvas)] px-4">
       <div className="flex min-w-0 items-center gap-3">
-        <h1 className="truncate text-[14.5px] font-semibold tracking-tight text-[var(--color-ink)]">
-          {agent ? (
-            <>
-              <span className="font-medium text-[var(--color-ink-soft)]">대화 · </span>
-              {agent}
-            </>
-          ) : (
-            '에이전트를 선택하세요'
-          )}
-        </h1>
+        <AgentPicker
+          agent={agent}
+          agents={agents}
+          orchestrations={orchestrations}
+          onSelect={onSelectAgent}
+          locked={!!threadId}
+        />
         {busy && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-brand-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-brand-ink)]">
             <span className="ping-dot" aria-hidden="true" />
@@ -63,10 +69,10 @@ export function TopBar({
               'transition-colors duration-150',
               'hover:border-[var(--color-line-strong)] hover:text-[var(--color-ink)]',
             )}
-            title="thread id 복사"
+            title="스레드 ID 복사"
           >
-            <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--color-ink-faint)]">
-              thread
+            <span className="text-[10px] font-semibold tracking-[0.06em] text-[var(--color-ink-faint)]">
+              스레드
             </span>
             <code className="font-mono">{short(threadId)}</code>
             {copied ? (
@@ -98,8 +104,8 @@ export function TopBar({
             'hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]',
             inspectorOpen && 'bg-[var(--color-mute)] text-[var(--color-ink)]',
           )}
-          aria-label={inspectorOpen ? '인스펙터 닫기' : '인스펙터 열기'}
-          title={inspectorOpen ? '인스펙터 닫기' : '인스펙터 열기'}
+          aria-label={inspectorOpen ? '트레이스 닫기' : '트레이스 열기'}
+          title={inspectorOpen ? '트레이스 닫기' : '트레이스 열기'}
         >
           {inspectorOpen ? (
             <PanelRightClose className="h-3.5 w-3.5 stroke-[1.75]" />
