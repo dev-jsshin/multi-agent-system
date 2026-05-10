@@ -26,8 +26,10 @@ from app.agent_core import get_runner, load_agents
 
 router = APIRouter()
 
-# Internal LangGraph node names that should never surface to the client
-_INTERNAL_NODES = {"__start__", "__end__"}
+# Internal LangGraph node names that should never surface to the client.
+# `agent` and `tools` are emitted by `create_react_agent`'s prebuilt graph;
+# leaking them would briefly relabel the message bubble to "agent".
+_INTERNAL_NODES = {"__start__", "__end__", "agent", "tools"}
 
 
 class ChatRequest(BaseModel):
@@ -59,14 +61,16 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
                 metadata = event.get("metadata") or {}
                 node = metadata.get("langgraph_node")
 
-                # Tell the client which leaf agent is currently active so
-                # the message bubble label can match the actual responder.
+                # Tell the client which active node is producing content
+                # so the message bubble label matches the real responder.
+                # We accept any non-internal, non-supervisor node — that
+                # covers leaf agents in supervisor graphs *and* node ids
+                # used inside YAML workflows (e.g. "research", "refine").
                 if (
                     kind == "on_chain_start"
                     and node
                     and node not in _INTERNAL_NODES
                     and node not in supervisor_nodes
-                    and node in agents
                     and node != current_leaf
                 ):
                     current_leaf = node

@@ -184,6 +184,115 @@
     75%, 100% { transform: scale(2.4); opacity: 0; }
   }
 
+  /* ─────────── Trace inspector ───────────
+     Keep visual treatments that are specific to the right-rail topology
+     viewer here so the component stays JSX-only. */
+
+  /* Subtle telemetry grid — used as the background of the inspector body
+     so straight connectors read as intentional, not floating. */
+  .telemetry-grid {
+    background-image:
+      radial-gradient(circle at 1px 1px,
+        rgba(15, 23, 42, 0.06) 1px, transparent 0);
+    background-size: 14px 14px;
+    background-position: 8px 8px;
+  }
+
+  /* A small sky token that drops down an active vertical connector to
+     suggest data flowing into the next node. */
+  .connector-token {
+    animation: connector-drop 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  @keyframes connector-drop {
+    0%   { top: 0%;   opacity: 0; transform: translate(-50%, -2px) scale(0.6); }
+    12%  {            opacity: 1; transform: translate(-50%, 0)    scale(1);   }
+    88%  {            opacity: 1; }
+    100% { top: 100%; opacity: 0; transform: translate(-50%, 2px)  scale(0.6); }
+  }
+
+  /* Active node "halo" — a soft sky aura behind the card */
+  .node-halo {
+    animation: node-halo 2.4s ease-in-out infinite;
+  }
+  @keyframes node-halo {
+    0%, 100% { opacity: 0.35; transform: scale(1); }
+    50%      { opacity: 0.55; transform: scale(1.04); }
+  }
+
+  /* Pulsing status dot — brighter and more present than .ping-dot,
+     used inside the inspector node card */
+  .status-pulse {
+    animation: status-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes status-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55); }
+    50%      { box-shadow: 0 0 0 5px rgba(14, 165, 233, 0); }
+  }
+
+  /* End-of-run celebration — fires once on the END pill when busy
+     transitions from true to false with at least one executed node. */
+  .end-burst {
+    animation: end-burst 1.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @keyframes end-burst {
+    0%   { transform: scale(1);    box-shadow: 0 0 0 0   rgba(14, 165, 233, 0.55); }
+    35%  { transform: scale(1.12); box-shadow: 0 0 0 12px rgba(14, 165, 233, 0.0);  }
+    100% { transform: scale(1);    box-shadow: 0 0 0 0   rgba(14, 165, 233, 0); }
+  }
+
+  /* Spinner used inside the active Dify-style node card */
+  .spin-slow {
+    animation: spin 1.1s linear infinite;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Subtle scale-in for nodes that just became active */
+  .node-pop {
+    animation: node-pop 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @keyframes node-pop {
+    0%   { transform: scale(0.96); }
+    60%  { transform: scale(1.02); }
+    100% { transform: scale(1); }
+  }
+
+  /* React Flow theme overrides — keep the canvas calm and on-brand */
+  .react-flow__panel,
+  .react-flow__attribution {
+    display: none !important;
+  }
+  .react-flow__edge-path {
+    transition: stroke 200ms ease, stroke-width 200ms ease;
+  }
+  .react-flow__handle {
+    width: 6px !important;
+    height: 6px !important;
+    border: none !important;
+    background: var(--color-line-strong) !important;
+    opacity: 0;
+  }
+  .react-flow__background {
+    background: var(--color-rail) !important;
+  }
+
+  /* The dashed conditional edge in the supervisor view should slide so
+     the "supervisor picks one" affordance feels live during routing. */
+  .marching-ants {
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--color-brand) 0 4px,
+      transparent 4px 8px
+    );
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+    animation: marching 0.7s linear infinite;
+  }
+  @keyframes marching {
+    to { background-position: -8px 0; }
+  }
+
   /* Hero radial backdrop for empty state */
   .hero-glow {
     position: absolute;

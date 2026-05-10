@@ -3,17 +3,19 @@ from fastapi import FastAPI
 
 from app.agent_core import load_agents
 from app.api.chat import router as chat_router
+from app.api.graph import router as graph_router
 from app.llm import load_registry
+from app.workflow import load_workflows
 
 load_dotenv()
 
 app = FastAPI(title="Multi-Agent System")
 app.include_router(chat_router)
+app.include_router(graph_router)
 
 
 @app.get("/health")
 def health() -> dict[str, object]:
-    agents = load_agents()
     return {
         "status": "ok",
         "models": sorted(load_registry().models),
@@ -24,6 +26,17 @@ def health() -> dict[str, object]:
                 "description": d.config.description,
                 "delegates_to": d.config.delegates_to,
             }
-            for d in agents.values()
+            for d in load_agents().values()
+        ],
+        "workflows": [
+            {
+                "name": wf.name,
+                "description": wf.description,
+                "nodes": [
+                    {"id": n.id, "agent": n.agent, "label": n.label or n.id}
+                    for n in wf.nodes
+                ],
+            }
+            for wf in load_workflows().values()
         ],
     }

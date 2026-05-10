@@ -24,8 +24,11 @@ multi-agent-system/
       api/                  HTTP / SSE 엔드포인트
       llm/                  LLM 팩토리 + 모델 카탈로그 로더
       agent_core/           에이전트 레지스트리 + 러너 (graph 모듈로 위임)
+      workflow/             워크플로우 YAML 스키마 + 레지스트리
       graph/                워크플로우 상태 / 노드 / 컴파일러 (정적·동적 공용)
+      api/                  /chat (SSE) + /graph/{name} (트레이스용)
     agents/                 에이전트 플러그인 (config.yaml + prompt.md)
+    workflows/              워크플로우 정의 (YAML DAG, leaf 에이전트 조합)
     config/
       llm.yaml              LLM 프로바이더 / 모델 카탈로그
   frontend/                 ← VSCode 등으로 이 폴더를 연다
@@ -129,6 +132,31 @@ You are ...
 
 레지스트리 / 러너 코드는 건드리지 않는다. `kind: supervisor` 인 에이전트는 첫 LLM 호출에서 `delegates_to` 중 하나로 라우팅하고, 선택된 sub-agent 가 사용자에게 답한다. 프런트는 supervisor 만 사이드바에 노출하고, 실제 답변자는 메시지 라벨로 표시한다.
 
+## 워크플로우 추가하기
+
+`backend/workflows/<name>.yaml` 파일 하나로 정적 DAG 정의 가능:
+
+```yaml
+name: research_brief
+description: <한 줄 설명>
+
+nodes:
+  - id: research          # 노드 식별자 (그래프 안에서만 유효)
+    agent: researcher     # 등록된 leaf 에이전트 이름
+  - id: refine
+    agent: writer
+
+edges:
+  - from: __start__
+    to: research
+  - from: research
+    to: refine
+  - from: refine
+    to: __end__
+```
+
+부팅 시 자동 등록되어 `/chat` 의 `agent` 파라미터로 호출 가능 (워크플로우와 에이전트는 같은 네임스페이스, 워크플로우가 우선). 트레이스 인스펙터 (오른쪽 사이드 패널) 에서 실행 중 활성 노드가 실시간으로 강조됨.
+
 ## LLM 프로바이더 추가하기
 
 1. `backend/config/llm.yaml` 의 `providers:` / `models:` 에 항목 추가
@@ -143,5 +171,17 @@ You are ...
 - [x] Step 2 — React + Vite 콘솔 UI (에이전트 선택, 토큰 스트리밍, thread 유지, 에러 인라인 표시)
 - [x] Step 3 — 에이전트 실행을 그래프 노드 추상으로 리팩터 (정적/동적 공용 인프라)
 - [x] Step 4 — 동적 워크플로우 (슈퍼바이저 + 서브에이전트 라우팅, LLM이 다음 단계 결정)
-- [ ] Step 5 — 정적 워크플로우 (YAML DAG → LangGraph 컴파일러)
-- [ ] Step 6 — React Flow 기반 워크플로우 시각화 / 편집기 (정적·동적 모두 지원)
+- [x] Step 5 — 정적 워크플로우 (YAML DAG → LangGraph 컴파일러, `backend/workflows/*.yaml`)
+- [x] Step 6 (lite) — 트레이스 인스펙터 (그래프 토폴로지 + 활성 노드 실시간 강조)
+- [ ] Step 6 (full) — 드래그&드롭 워크플로우 편집기 (필요해지면)
+
+## After Foundation
+
+| 트랙 | 설명 |
+|---|---|
+| MCP 통합 | Slack / GitHub / DB / 파일시스템 등을 MCP 서버로 외부화, 에이전트 도구로 연결 |
+| 영속 저장 | SQLite/Postgres 체크포인터, 사이드바 "최근 대화" 채우기, 검색 |
+| 관측성 | 토큰/비용/지연 per-turn, OpenTelemetry → Langfuse/Phoenix |
+| 인증/멀티유저 | SSO, 워크스페이스, RBAC (이때 Spring Boot BFF 도입 검토) |
+| UX 폴리시 | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
+| 워크플로우 라이브러리 | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

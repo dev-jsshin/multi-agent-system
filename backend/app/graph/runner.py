@@ -1,17 +1,21 @@
 """Compile and cache workflow graphs.
 
-Two shapes are supported:
+Three shapes of graph are supported, all chosen by `get_workflow(name)`:
 
-- **simple**     — single-node graph (`START → agent → END`) for an
-                   agent whose `kind` is `"agent"`.
-- **supervisor** — routing graph (`START → supervisor → {sub_agent} → END`)
-                   for an agent whose `kind` is `"supervisor"`. Each
-                   sub-agent listed in `delegates_to` is added as a leaf
-                   node; the supervisor returns `Command(goto=…)` to pick
-                   one at runtime.
+1. **simple**     — single-node graph for an agent whose `kind` is `"agent"`.
+                    `START → agent → END`.
 
-Step 5 (static YAML DAG) will hook in by adding a third builder that
-takes a graph definition file and assembles the same primitives.
+2. **supervisor** — routing graph for an agent whose `kind` is `"supervisor"`.
+                    `START → supervisor → {leaf} → END`. The supervisor picks
+                    a leaf at runtime via `Command(goto=…)`.
+
+3. **workflow**   — declarative DAG loaded from `workflows/<name>.yaml`. Wires
+                    leaf agents together by id; edges may reference the
+                    sentinels `__start__` and `__end__`.
+
+Names live in a single namespace: workflows take precedence over agents on
+collision (workflows are intentionally explicit). Step 6 will reuse the same
+compiler outputs to publish a `/graph/<name>` snapshot for the trace UI.
 """
 from __future__ import annotations
 
@@ -24,6 +28,12 @@ from langgraph.graph.state import CompiledStateGraph
 from app.agent_core.registry import AgentDefinition, get_agent
 from app.graph.nodes import agent_node, supervisor_node
 from app.graph.state import WorkflowState
+from app.workflow.registry import load_workflows
+from app.workflow.schema import (
+    END_SENTINEL,
+    START_SENTINEL,
+    WorkflowDef,
+)
 
 # Single in-process checkpointer shared by every compiled workflow.
 # Threads are isolated by `thread_id`, so this is safe across agents.
@@ -31,8 +41,13 @@ _checkpointer = MemorySaver()
 
 
 @lru_cache(maxsize=None)
-def get_workflow(agent_name: str) -> CompiledStateGraph:
-    definition = get_agent(agent_name)
+def get_workflow(name: str) -> CompiledStateGraph:
+    """Resolve a name → compiled graph. Workflows win on collision."""
+    workflows = load_workflows()
+    if name in workflows:
+        return _compile_yaml_workflow(workflows[name])
+
+    definition = get_agent(name)
     if definition.config.kind == "supervisor":
         return _build_supervisor_workflow(definition)
     return _build_simple_workflow(definition)
@@ -40,18 +55,18 @@ def get_workflow(agent_name: str) -> CompiledStateGraph:
 
 def _build_simple_workflow(definition: AgentDefinition) -> CompiledStateGraph:
     graph = StateGraph(WorkflowState)
-    graph.add_node("agent", agent_node(definition))
-    graph.set_entry_point("agent")
-    graph.add_edge("agent", END)
+    graph.add_node(definition.config.name, agent_node(definition))
+    graph.set_entry_point(definition.config.name)
+    graph.add_edge(definition.config.name, END)
     return graph.compile(checkpointer=_checkpointer)
 
 
 def _build_supervisor_workflow(definition: AgentDefinition) -> CompiledStateGraph:
     """Build `START → <supervisor> → {sub_agent} → END`.
 
-    Each node is registered under its **agent name** (not a generic label
-    like "supervisor"), so node-level filters in the API layer can resolve
-    a node back to its `AgentConfig.kind` via the registry.
+    Each node is registered under its agent name so node-level filters in
+    the API layer can resolve a node back to its `AgentConfig.kind` via the
+    registry.
     """
     name = definition.config.name
     delegates = definition.config.delegates_to
@@ -70,5 +85,63 @@ def _build_supervisor_workflow(definition: AgentDefinition) -> CompiledStateGrap
             )
         graph.add_node(sub_name, agent_node(sub_def))
         graph.add_edge(sub_name, END)
+
+    return graph.compile(checkpointer=_checkpointer)
+
+
+def _compile_yaml_workflow(wf: WorkflowDef) -> CompiledStateGraph:
+    """Compile a declarative workflow YAML into a LangGraph state graph."""
+    graph = StateGraph(WorkflowState)
+
+    # Validate every node references a leaf agent before adding any.
+    node_ids: set[str] = set()
+    for node in wf.nodes:
+        if node.id in node_ids:
+            raise ValueError(
+                f"Workflow {wf.name!r} has duplicate node id {node.id!r}.",
+            )
+        node_ids.add(node.id)
+
+        agent_def = get_agent(node.agent)
+        if agent_def.config.kind != "agent":
+            raise ValueError(
+                f"Workflow {wf.name!r} node {node.id!r} references "
+                f"{node.agent!r}, which is not a leaf agent "
+                f"(kind={agent_def.config.kind!r}).",
+            )
+        graph.add_node(node.id, agent_node(agent_def))
+
+    # Wire edges, honoring the sentinels.
+    has_entry = False
+    for edge in wf.edges:
+        src, dst = edge.src, edge.dst
+        if src == START_SENTINEL:
+            if dst not in node_ids:
+                raise ValueError(
+                    f"Workflow {wf.name!r} has __start__ edge to unknown "
+                    f"node {dst!r}.",
+                )
+            graph.set_entry_point(dst)
+            has_entry = True
+            continue
+        if dst == END_SENTINEL:
+            if src not in node_ids:
+                raise ValueError(
+                    f"Workflow {wf.name!r} has __end__ edge from unknown "
+                    f"node {src!r}.",
+                )
+            graph.add_edge(src, END)
+            continue
+        if src not in node_ids or dst not in node_ids:
+            raise ValueError(
+                f"Workflow {wf.name!r} edge {src!r} → {dst!r} references "
+                "an unknown node.",
+            )
+        graph.add_edge(src, dst)
+
+    if not has_entry:
+        raise ValueError(
+            f"Workflow {wf.name!r} has no edge from {START_SENTINEL!r}.",
+        )
 
     return graph.compile(checkpointer=_checkpointer)

@@ -15,6 +15,9 @@ export function useChat({ agent }: UseChatArgs) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [threadId, setThreadId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Most recently entered leaf node — used by the trace inspector to
+  // highlight which agent / workflow node is currently active.
+  const [activeNode, setActiveNode] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   // Always abort in-flight stream on unmount
@@ -30,6 +33,7 @@ export function useChat({ agent }: UseChatArgs) {
     setMessages([])
     setThreadId(null)
     setBusy(false)
+    setActiveNode(null)
   }, [])
 
   const stop = useCallback(() => {
@@ -76,8 +80,10 @@ export function useChat({ agent }: UseChatArgs) {
           if (ev.type === 'thread') {
             setThreadId((cur) => cur ?? ev.data)
           } else if (ev.type === 'agent_step') {
-            // Supervisor delegated to a sub-agent — reflect it in the
-            // bubble label so the user sees who is actually answering.
+            // Supervisor delegated to a sub-agent (or workflow advanced to
+            // its next node) — reflect it in the bubble label and the
+            // trace inspector's active-node highlight.
+            setActiveNode(ev.data)
             setMessages((m) =>
               m.map((msg) =>
                 msg.id === assistantId ? { ...msg, agent: ev.data } : msg,
@@ -144,5 +150,5 @@ export function useChat({ agent }: UseChatArgs) {
     [agent, busy, threadId],
   )
 
-  return { messages, threadId, busy, send, reset, stop }
+  return { messages, threadId, busy, activeNode, send, reset, stop }
 }

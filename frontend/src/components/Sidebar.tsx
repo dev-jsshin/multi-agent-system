@@ -1,11 +1,25 @@
-import { Bot, ChevronRight, MessagesSquare, Plus, Sparkles, Users } from 'lucide-react'
+import {
+  Bot,
+  ChevronRight,
+  MessagesSquare,
+  Plus,
+  Sparkles,
+  Users,
+  Workflow,
+} from 'lucide-react'
 import { cn } from '@/lib/cn'
-import type { AgentInfo, ConnectionState, HealthResponse } from '@/types'
+import type {
+  AgentInfo,
+  ConnectionState,
+  HealthResponse,
+  WorkflowInfo,
+} from '@/types'
 import { Avatar } from './Avatar'
 import { Brand } from './Brand'
 
 interface SidebarProps {
   agents: AgentInfo[]
+  workflows: WorkflowInfo[]
   selectedAgent: string | null
   onSelectAgent: (a: string) => void
   onNewConversation: () => void
@@ -14,17 +28,9 @@ interface SidebarProps {
   threadId: string | null
 }
 
-/**
- * Sidebar layout (top → bottom):
- *   1. Brand
- *   2. "+ 새 대화"  CTA (with active-agent subtitle)
- *   3. "최근 대화"   chat history (placeholder)
- *   4. "에이전트"   compact picker — supervisors are tagged with a "팀"
- *      badge so users can tell which agent will route under the hood
- *   5. Footer       connection + thread metadata
- */
 export function Sidebar({
   agents,
+  workflows,
   selectedAgent,
   onSelectAgent,
   onNewConversation,
@@ -57,15 +63,15 @@ export function Sidebar({
           <span
             className={cn(
               'grid h-6 w-6 flex-shrink-0 place-items-center rounded-md',
-              ctaDisabled
-                ? 'bg-[var(--color-mute-2)]'
-                : 'bg-white/15',
+              ctaDisabled ? 'bg-[var(--color-mute-2)]' : 'bg-white/15',
             )}
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
           </span>
           <span className="flex-1 min-w-0">
-            <span className="block text-[13px] font-bold leading-tight">새 대화</span>
+            <span className="block text-[13px] font-bold leading-tight">
+              새 대화
+            </span>
             <span
               className={cn(
                 'mt-0.5 block truncate text-[11px] leading-tight',
@@ -88,42 +94,72 @@ export function Sidebar({
         </button>
       </div>
 
-      <Section
-        label="최근 대화"
-        right={
-          <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
-            0
-          </span>
-        }
-      >
-        <RecentEmpty />
-      </Section>
+      <div className="flex-1 overflow-y-auto scrollbar-thin">
+        {/* USER-OWNED — the user's own activity */}
+        <Group title="내 작업" hint="개인">
+          <Section
+            label="최근 대화"
+            right={
+              <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
+                0
+              </span>
+            }
+          >
+            <RecentEmpty />
+          </Section>
+        </Group>
 
-      <div className="flex-1" />
+        {/* ADMIN-OWNED — pre-built catalog the user picks from */}
+        <Group title="카탈로그" hint="관리자 정의">
+          <Section
+            label="워크플로우"
+            right={
+              <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
+                {workflows.length}
+              </span>
+            }
+          >
+            {workflows.length === 0 ? (
+              <WorkflowEmpty />
+            ) : (
+              <ul>
+                {workflows.map((w) => (
+                  <WorkflowRow
+                    key={w.name}
+                    info={w}
+                    active={selectedAgent === w.name}
+                    onClick={() => onSelectAgent(w.name)}
+                  />
+                ))}
+              </ul>
+            )}
+          </Section>
 
-      <Section
-        label="에이전트"
-        right={
-          <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
-            {agents.length}
-          </span>
-        }
-      >
-        {agents.length === 0 ? (
-          <AgentsEmpty connection={connection} />
-        ) : (
-          <ul>
-            {agents.map((a) => (
-              <AgentRow
-                key={a.name}
-                info={a}
-                active={selectedAgent === a.name}
-                onClick={() => onSelectAgent(a.name)}
-              />
-            ))}
-          </ul>
-        )}
-      </Section>
+          <Section
+            label="에이전트"
+            right={
+              <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
+                {agents.length}
+              </span>
+            }
+          >
+            {agents.length === 0 ? (
+              <AgentsEmpty connection={connection} />
+            ) : (
+              <ul>
+                {agents.map((a) => (
+                  <AgentRow
+                    key={a.name}
+                    info={a}
+                    active={selectedAgent === a.name}
+                    onClick={() => onSelectAgent(a.name)}
+                  />
+                ))}
+              </ul>
+            )}
+          </Section>
+        </Group>
+      </div>
 
       <div className="border-t border-[var(--color-line)] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -147,6 +183,32 @@ export function Sidebar({
   )
 }
 
+function Group({
+  title,
+  hint,
+  children,
+}: {
+  title: string
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className="pt-3">
+      <header className="mb-0.5 flex items-baseline gap-2 px-5">
+        <span className="text-[11px] font-bold tracking-tight text-[var(--color-ink)]">
+          {title}
+        </span>
+        {hint && (
+          <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--color-ink-ghost)]">
+            {hint}
+          </span>
+        )}
+      </header>
+      {children}
+    </section>
+  )
+}
+
 function Section({
   label,
   right,
@@ -157,9 +219,9 @@ function Section({
   children: React.ReactNode
 }) {
   return (
-    <div className="px-3 pt-3 pb-1">
+    <div className="px-3 pt-2 pb-1">
       <div className="mb-1 flex items-center justify-between px-2">
-        <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
           {label}
         </span>
         {right}
@@ -177,6 +239,78 @@ function RecentEmpty() {
         대화 내역은 다음 단계에서 영속 저장이 추가되면 여기에 표시됩니다.
       </p>
     </div>
+  )
+}
+
+function WorkflowEmpty() {
+  return (
+    <div className="flex items-start gap-2.5 rounded-md border border-dashed border-[var(--color-line)] bg-[var(--color-canvas)]/50 px-3 py-2.5">
+      <Workflow className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 stroke-[1.5] text-[var(--color-ink-ghost)]" />
+      <p className="break-keep text-[11.5px] leading-snug text-[var(--color-ink-faint)]">
+        backend/workflows/*.yaml 에 워크플로우를 추가하면 여기에 표시됩니다.
+      </p>
+    </div>
+  )
+}
+
+function WorkflowRow({
+  info,
+  active,
+  onClick,
+}: {
+  info: WorkflowInfo
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <li>
+      <button
+        onClick={onClick}
+        className={cn(
+          'group relative flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left',
+          'transition-colors duration-100',
+          active ? 'bg-[var(--color-mute-2)]' : 'hover:bg-[var(--color-mute)]',
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
+        )}
+        <div
+          className={cn(
+            'mt-0.5 grid h-6 w-6 flex-shrink-0 place-items-center rounded-md',
+            active
+              ? 'bg-[var(--color-brand)] text-white'
+              : 'bg-[var(--color-mute)] text-[var(--color-ink-soft)] group-hover:bg-[var(--color-brand-soft)] group-hover:text-[var(--color-brand)]',
+          )}
+        >
+          <Workflow className="h-3 w-3 stroke-[1.75]" />
+        </div>
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              'block truncate text-[12.5px] font-semibold',
+              active
+                ? 'text-[var(--color-ink)]'
+                : 'text-[var(--color-ink-soft)] group-hover:text-[var(--color-ink)]',
+            )}
+          >
+            {info.name}
+          </span>
+          {info.description && (
+            <span className="break-keep mt-0.5 block truncate text-[10.5px] leading-tight text-[var(--color-ink-faint)]">
+              {info.description}
+            </span>
+          )}
+        </span>
+        {active ? (
+          <span className="font-mono mt-0.5 text-[9.5px] uppercase tracking-wider text-[var(--color-brand)]">
+            현재
+          </span>
+        ) : (
+          <ChevronRight className="mt-1 h-3 w-3 stroke-[1.75] text-[var(--color-ink-ghost)] opacity-0 group-hover:opacity-100" />
+        )}
+      </button>
+    </li>
   )
 }
 

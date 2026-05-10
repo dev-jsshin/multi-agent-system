@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy, Square } from 'lucide-react'
+import { Check, Copy, PanelRightClose, PanelRightOpen, Square } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
 interface TopBarProps {
@@ -7,9 +7,18 @@ interface TopBarProps {
   threadId: string | null
   busy: boolean
   onStop: () => void
+  inspectorOpen: boolean
+  onToggleInspector: () => void
 }
 
-export function TopBar({ agent, threadId, busy, onStop }: TopBarProps) {
+export function TopBar({
+  agent,
+  threadId,
+  busy,
+  onStop,
+  inspectorOpen,
+  onToggleInspector,
+}: TopBarProps) {
   const [copied, setCopied] = useState(false)
 
   const copy = async () => {
@@ -81,6 +90,23 @@ export function TopBar({ agent, threadId, busy, onStop }: TopBarProps) {
             중지
           </button>
         )}
+        <button
+          onClick={onToggleInspector}
+          className={cn(
+            'inline-flex h-7 w-7 items-center justify-center rounded-md',
+            'text-[var(--color-ink-faint)] transition-colors',
+            'hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]',
+            inspectorOpen && 'bg-[var(--color-mute)] text-[var(--color-ink)]',
+          )}
+          aria-label={inspectorOpen ? '인스펙터 닫기' : '인스펙터 열기'}
+          title={inspectorOpen ? '인스펙터 닫기' : '인스펙터 열기'}
+        >
+          {inspectorOpen ? (
+            <PanelRightClose className="h-3.5 w-3.5 stroke-[1.75]" />
+          ) : (
+            <PanelRightOpen className="h-3.5 w-3.5 stroke-[1.75]" />
+          )}
+        </button>
       </div>
     </header>
   )

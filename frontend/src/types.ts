@@ -7,10 +7,49 @@ export interface AgentInfo {
   delegates_to: string[]
 }
 
+export interface WorkflowNodeInfo {
+  id: string
+  agent: string
+  label: string
+}
+
+export interface WorkflowInfo {
+  name: string
+  description: string | null
+  nodes: WorkflowNodeInfo[]
+}
+
 export interface HealthResponse {
   status: string
   models: string[]
   agents: AgentInfo[]
+  workflows: WorkflowInfo[]
+}
+
+export type GraphNodeKind = 'agent' | 'supervisor' | 'sentinel'
+
+export interface GraphNode {
+  id: string
+  kind: GraphNodeKind
+  label: string
+  agent?: string
+  description?: string | null
+}
+
+export interface GraphEdge {
+  from: string
+  to: string
+  conditional?: boolean
+}
+
+export type GraphRunnableKind = 'agent' | 'supervisor' | 'workflow'
+
+export interface GraphInfo {
+  name: string
+  kind: GraphRunnableKind
+  description: string | null
+  nodes: GraphNode[]
+  edges: GraphEdge[]
 }
 
 export type Role = 'user' | 'assistant'

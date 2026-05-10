@@ -1,0 +1,16 @@
+name: research_brief
+description: 사용자 질문에 대해 researcher 가 정보를 모으고, writer 가 한 페이지 요약으로 다듬어 전달합니다.
+
+nodes:
+  - id: research
+    agent: researcher
+  - id: refine
+    agent: writer
+
+edges:
+  - from: __start__
+    to: research
+  - from: research
+    to: refine
+  - from: refine
+    to: __end__
