@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
@@ -5,11 +7,27 @@ from app.agent_core import load_agents
 from app.api.chat import router as chat_router
 from app.api.graph import router as graph_router
 from app.llm import load_registry
+from app.mcp import server_status as mcp_server_status, shutdown as mcp_shutdown, startup as mcp_startup
 from app.workflow import load_workflows
 
 load_dotenv()
 
-app = FastAPI(title="Multi-Agent System")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Connect MCP servers on app start, release them on shutdown.
+
+    Tool discovery happens here (once per server) so request-time agent
+    builds are synchronous and cheap.
+    """
+    await mcp_startup()
+    try:
+        yield
+    finally:
+        await mcp_shutdown()
+
+
+app = FastAPI(title="Multi-Agent System", lifespan=lifespan)
 app.include_router(chat_router)
 app.include_router(graph_router)
 
@@ -25,6 +43,7 @@ def health() -> dict[str, object]:
                 "kind": d.config.kind,
                 "description": d.config.description,
                 "delegates_to": d.config.delegates_to,
+                "mcp_servers": d.config.mcp_servers,
             }
             for d in load_agents().values()
         ],
@@ -39,4 +58,5 @@ def health() -> dict[str, object]:
             }
             for wf in load_workflows().values()
         ],
+        "mcp_servers": mcp_server_status(),
     }

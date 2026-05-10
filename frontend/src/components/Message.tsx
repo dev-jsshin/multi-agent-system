@@ -4,6 +4,7 @@ import { cn } from '@/lib/cn'
 import type { ChatMessage } from '@/types'
 import { Avatar } from './Avatar'
 import { Markdown } from './Markdown'
+import { ToolCallCard } from './ToolCallCard'
 
 export function Message({ msg }: { msg: ChatMessage }) {
   if (msg.role === 'user') return <UserMessage msg={msg} />
@@ -74,19 +75,31 @@ function AssistantMessage({ msg }: { msg: ChatMessage }) {
             'w-fit max-w-[88%] min-w-0 rounded-2xl rounded-tl-md',
             'border border-[var(--color-line)] bg-[var(--color-surface)]',
             'shadow-card transition-[max-width] duration-200',
-            empty ? 'px-3 py-2' : 'px-4 py-2.5',
+            empty && msg.toolCalls.length === 0 ? 'px-3 py-2' : 'px-4 py-2.5',
           )}
         >
-          {empty ? (
+          {msg.toolCalls.length > 0 && (
+            <div className="mb-1 -mx-1.5 space-y-0.5">
+              {msg.toolCalls.map((tc) => (
+                <ToolCallCard key={tc.id} call={tc} />
+              ))}
+            </div>
+          )}
+
+          {empty && msg.toolCalls.length === 0 ? (
             <TypingDots />
-          ) : (
+          ) : msg.content.length > 0 ? (
             <div className="min-w-0 text-[14.5px] leading-[1.7] text-[var(--color-ink)]">
               <Markdown>{msg.content}</Markdown>
               {msg.status === 'streaming' && (
                 <span className="caret -ml-0.5 align-text-bottom" aria-hidden="true" />
               )}
             </div>
-          )}
+          ) : msg.status === 'streaming' ? (
+            <div className="-mt-0.5">
+              <TypingDots />
+            </div>
+          ) : null}
         </div>
 
         {msg.status === 'error' && msg.error && (

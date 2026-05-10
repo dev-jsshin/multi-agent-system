@@ -84,6 +84,20 @@ function parseEvent(raw: string): StreamEvent | null {
       return { type: 'agent_step', data }
     case 'token':
       return { type: 'token', data }
+    case 'tool_call': {
+      try {
+        return { type: 'tool_call', data: JSON.parse(data) }
+      } catch {
+        return null
+      }
+    }
+    case 'tool_result': {
+      try {
+        return { type: 'tool_result', data: JSON.parse(data) }
+      } catch {
+        return null
+      }
+    }
     case 'error': {
       try {
         const parsed = JSON.parse(data) as { type: string; message: string }

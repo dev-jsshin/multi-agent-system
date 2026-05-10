@@ -54,6 +54,17 @@ export interface GraphInfo {
 
 export type Role = 'user' | 'assistant'
 
+export interface ToolCall {
+  id: string
+  name: string
+  args: unknown
+  result?: unknown
+  status: 'running' | 'success' | 'error'
+  node?: string | null
+  startedAt: number
+  endedAt?: number
+}
+
 export interface ChatMessage {
   id: string
   role: Role
@@ -61,6 +72,7 @@ export interface ChatMessage {
   content: string
   status: 'streaming' | 'complete' | 'error'
   error?: string
+  toolCalls: ToolCall[]
   createdAt: number
 }
 
@@ -70,10 +82,24 @@ export interface ChatRequestBody {
   thread_id?: string
 }
 
+export interface ToolCallPayload {
+  id: string
+  name: string
+  args: unknown
+  node?: string | null
+}
+
+export interface ToolResultPayload {
+  id: string
+  result: unknown
+}
+
 export type StreamEvent =
   | { type: 'thread'; data: string }
   | { type: 'agent_step'; data: string }
   | { type: 'token'; data: string }
+  | { type: 'tool_call'; data: ToolCallPayload }
+  | { type: 'tool_result'; data: ToolResultPayload }
   | { type: 'error'; data: { type: string; message: string } }
   | { type: 'done' }
 

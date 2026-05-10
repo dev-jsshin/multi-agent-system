@@ -25,6 +25,9 @@ class AgentConfig(BaseModel):
     #   - "supervisor" → routes to a sub-agent listed in `delegates_to`
     kind: Literal["agent", "supervisor"] = "agent"
     delegates_to: list[str] = Field(default_factory=list)
+    # MCP server names (from `backend/config/mcp.yaml`). Only meaningful
+    # for `kind: agent` — supervisors do not invoke tools directly.
+    mcp_servers: list[str] = Field(default_factory=list)
 
 
 class AgentDefinition(BaseModel):

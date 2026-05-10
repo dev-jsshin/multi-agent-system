@@ -132,6 +132,32 @@ You are ...
 
 레지스트리 / 러너 코드는 건드리지 않는다. `kind: supervisor` 인 에이전트는 첫 LLM 호출에서 `delegates_to` 중 하나로 라우팅하고, 선택된 sub-agent 가 사용자에게 답한다. 프런트는 supervisor 만 사이드바에 노출하고, 실제 답변자는 메시지 라벨로 표시한다.
 
+## MCP 도구 연결
+
+`backend/config/mcp.yaml` 에 서버 등록 → 에이전트가 `mcp_servers: [<name>]` 로 화이트리스트.
+
+```yaml
+# backend/config/mcp.yaml
+servers:
+  filesystem:
+    transport: stdio
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "~/agent-workspace"]
+    description: 파일 읽기·쓰기·탐색
+```
+
+```yaml
+# backend/agents/coder/config.yaml
+name: coder
+kind: agent
+mcp_servers:
+  - filesystem        # ← 이 에이전트가 사용할 서버
+```
+
+앱 부팅 시 모든 MCP 서버에 연결해서 도구 목록 한 번 가져오고 캐시. 에이전트 컴파일 시점에 화이트리스트로 필터링해서 ReAct 에이전트 `tools` 에 주입. 도구 호출/응답은 `tool_call` / `tool_result` SSE 이벤트로 프런트에 흘려보내고, 메시지 안에 인라인 카드로 펼쳐볼 수 있게 렌더.
+
+지원 transport: `stdio` (서브프로세스), `sse`, `streamable_http`. 환경변수 + `~` 확장 지원.
+
 ## 워크플로우 추가하기
 
 `backend/workflows/<name>.yaml` 파일 하나로 정적 DAG 정의 가능:
@@ -177,11 +203,11 @@ edges:
 
 ## After Foundation
 
-| 트랙 | 설명 |
-|---|---|
-| MCP 통합 | Slack / GitHub / DB / 파일시스템 등을 MCP 서버로 외부화, 에이전트 도구로 연결 |
-| 영속 저장 | SQLite/Postgres 체크포인터, 사이드바 "최근 대화" 채우기, 검색 |
-| 관측성 | 토큰/비용/지연 per-turn, OpenTelemetry → Langfuse/Phoenix |
-| 인증/멀티유저 | SSO, 워크스페이스, RBAC (이때 Spring Boot BFF 도입 검토) |
-| UX 폴리시 | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
-| 워크플로우 라이브러리 | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |
+| 트랙 | 상태 | 설명 |
+|---|---|---|
+| **MCP 통합** | ✅ v1 | filesystem MCP 서버 연동, 에이전트별 화이트리스트, 도구 호출/응답 SSE 이벤트, 프런트 inline 카드 렌더 |
+| 영속 저장 | ⏳ | SQLite/Postgres 체크포인터, 사이드바 "최근 대화" 채우기, 검색 |
+| 관측성 | ⏳ | 토큰/비용/지연 per-turn, OpenTelemetry → Langfuse/Phoenix |
+| 인증/멀티유저 | ⏳ | SSO, 워크스페이스, RBAC (이때 Spring Boot BFF 도입 검토) |
+| UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
+| 워크플로우 라이브러리 | ⏳ | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

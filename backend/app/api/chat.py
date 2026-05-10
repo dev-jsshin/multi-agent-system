@@ -88,6 +88,38 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
                     text = _extract_text(chunk.content)
                     if text:
                         yield {"event": "token", "data": text}
+
+                # MCP / LangChain tool invocations — surface them so the
+                # frontend can render an inline "tool used" card per call.
+                if kind == "on_tool_start":
+                    yield {
+                        "event": "tool_call",
+                        "data": json.dumps(
+                            {
+                                "id": str(event.get("run_id", "")),
+                                "name": event.get("name") or "tool",
+                                "args": _coerce_jsonable(
+                                    event.get("data", {}).get("input"),
+                                ),
+                                "node": node,
+                            }
+                        ),
+                    }
+                elif kind == "on_tool_end":
+                    yield {
+                        "event": "tool_result",
+                        "data": json.dumps(
+                            {
+                                "id": str(event.get("run_id", "")),
+                                "result": _truncate(
+                                    _coerce_jsonable(
+                                        event.get("data", {}).get("output"),
+                                    ),
+                                    1500,
+                                ),
+                            }
+                        ),
+                    }
         except Exception as exc:  # noqa: BLE001 — surface any agent error to the client
             yield {
                 "event": "error",
@@ -111,3 +143,28 @@ def _extract_text(content: object) -> str:
                 parts.append(block)
         return "".join(parts)
     return ""
+
+
+def _coerce_jsonable(value: object) -> object:
+    """Best-effort conversion of arbitrary tool input/output into something
+    json.dumps can serialize. LangChain occasionally hands us message
+    objects or pydantic models in these payloads."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _coerce_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_coerce_jsonable(v) for v in value]
+    # Pydantic v2
+    if hasattr(value, "model_dump"):
+        try:
+            return _coerce_jsonable(value.model_dump())
+        except Exception:  # noqa: BLE001
+            pass
+    return str(value)
+
+
+def _truncate(value: object, max_chars: int) -> object:
+    if isinstance(value, str) and len(value) > max_chars:
+        return value[:max_chars] + f"… (+{len(value) - max_chars} chars)"
+    return value

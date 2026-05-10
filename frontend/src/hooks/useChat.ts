@@ -50,6 +50,7 @@ export function useChat({ agent }: UseChatArgs) {
         role: 'user',
         content: trimmed,
         status: 'complete',
+        toolCalls: [],
         createdAt: Date.now(),
       }
       const assistantId = newId()
@@ -59,6 +60,7 @@ export function useChat({ agent }: UseChatArgs) {
         agent,
         content: '',
         status: 'streaming',
+        toolCalls: [],
         createdAt: Date.now(),
       }
 
@@ -94,6 +96,49 @@ export function useChat({ agent }: UseChatArgs) {
               m.map((msg) =>
                 msg.id === assistantId
                   ? { ...msg, content: msg.content + ev.data }
+                  : msg,
+              ),
+            )
+          } else if (ev.type === 'tool_call') {
+            const payload = ev.data
+            setMessages((m) =>
+              m.map((msg) =>
+                msg.id === assistantId
+                  ? {
+                      ...msg,
+                      toolCalls: [
+                        ...msg.toolCalls,
+                        {
+                          id: payload.id,
+                          name: payload.name,
+                          args: payload.args,
+                          node: payload.node,
+                          status: 'running',
+                          startedAt: Date.now(),
+                        },
+                      ],
+                    }
+                  : msg,
+              ),
+            )
+          } else if (ev.type === 'tool_result') {
+            const payload = ev.data
+            setMessages((m) =>
+              m.map((msg) =>
+                msg.id === assistantId
+                  ? {
+                      ...msg,
+                      toolCalls: msg.toolCalls.map((tc) =>
+                        tc.id === payload.id
+                          ? {
+                              ...tc,
+                              result: payload.result,
+                              status: 'success',
+                              endedAt: Date.now(),
+                            }
+                          : tc,
+                      ),
+                    }
                   : msg,
               ),
             )

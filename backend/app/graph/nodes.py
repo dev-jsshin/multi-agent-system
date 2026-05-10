@@ -27,15 +27,22 @@ from pydantic import BaseModel, Field
 from app.agent_core.registry import AgentDefinition
 from app.graph.state import WorkflowState
 from app.llm.factory import build_chat_model
+from app.mcp import tools_for as mcp_tools_for
 
 
 def agent_node(definition: AgentDefinition) -> CompiledStateGraph:
-    """Leaf agent — handles a request directly."""
+    """Leaf agent — handles a request directly.
+
+    Tools come from MCP servers declared in the agent's config under
+    `mcp_servers`. If no servers are declared, the agent is tool-less
+    and simply replies with the model.
+    """
     cfg = definition.config
     llm = build_chat_model(cfg.model, temperature=cfg.temperature)
+    tools = mcp_tools_for(cfg.mcp_servers) if cfg.mcp_servers else []
     return create_react_agent(
         llm,
-        tools=[],
+        tools=tools,
         prompt=definition.prompt_text,
         name=cfg.name,
     )
