@@ -82,6 +82,7 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
         await recorder.begin()
 
         current_leaf: str | None = None
+        last_entered_node: str | None = None
         final_status = "complete"
         final_error: str | None = None
         try:
@@ -103,14 +104,24 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
                     recorder.add_agent_step(node)
                     yield {"event": "agent_step", "data": node}
 
-                # Track every entry into a real (non-internal) graph node
-                # for the per-node visit count + timeline.
+                # Top-level node entry. LangGraph fires on_chain_start
+                # twice for compiled-subgraph nodes — once for the outer
+                # parent-graph slot, once for the inner subgraph that
+                # `create_react_agent` builds with the same name. Both
+                # carry name == langgraph_node. Dedupe by skipping
+                # immediate consecutive entries to the same node; loop
+                # revisits (orchestrator → writer → orchestrator →
+                # writer) still count distinctly because the orchestrator
+                # entry in between resets the tracker.
                 if (
                     kind == "on_chain_start"
                     and node
                     and node not in _INTERNAL_NODES
+                    and event.get("name") == node
+                    and last_entered_node != node
                 ):
                     recorder.add_node_visit(node)
+                    last_entered_node = node
 
                 if kind == "on_chat_model_stream":
                     chunk = event["data"].get("chunk")

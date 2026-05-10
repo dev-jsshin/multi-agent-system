@@ -30,6 +30,10 @@ class AgentConfig(BaseModel):
     # MCP server names (from `backend/config/mcp.yaml`). Only meaningful
     # for `kind: agent` — routers do not invoke tools directly.
     mcp_servers: list[str] = Field(default_factory=list)
+    # Knowledge base names (from `backend/config/knowledge.yaml`). Each
+    # base exposes itself to the agent as a `search_<name>` tool. Only
+    # meaningful for `kind: agent`.
+    knowledge: list[str] = Field(default_factory=list)
     # For `kind: orchestrator` only: cap on how many worker hops per user
     # turn before the loop force-finishes (counted from AI messages emitted
     # since the last HumanMessage). Prevents runaway loops.

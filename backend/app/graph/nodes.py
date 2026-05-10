@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from app.agent_core.registry import AgentDefinition
 from app.graph.state import WorkflowState
+from app.knowledge import knowledge_tools_for
 from app.llm.factory import build_chat_model
 from app.mcp import tools_for as mcp_tools_for
 
@@ -44,7 +45,11 @@ def agent_node(definition: AgentDefinition) -> CompiledStateGraph:
     """
     cfg = definition.config
     llm = build_chat_model(cfg.model, temperature=cfg.temperature)
-    tools = mcp_tools_for(cfg.mcp_servers) if cfg.mcp_servers else []
+    tools: list = []
+    if cfg.mcp_servers:
+        tools.extend(mcp_tools_for(cfg.mcp_servers))
+    if cfg.knowledge:
+        tools.extend(knowledge_tools_for(cfg.knowledge))
     return create_react_agent(
         llm,
         tools=tools,

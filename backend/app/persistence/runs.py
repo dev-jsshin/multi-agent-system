@@ -180,14 +180,21 @@ class RunRecorder:
 
 
 async def list_runs(
-    *, thread_id: str | None = None, limit: int = 100
+    *,
+    thread_id: str | None = None,
+    agent: str | None = None,
+    limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Most recent runs, optionally filtered to one thread."""
-    where = ""
-    params: tuple[Any, ...] = ()
+    """Most recent runs, optionally filtered."""
+    clauses: list[str] = []
+    params: list[Any] = []
     if thread_id:
-        where = "WHERE thread_id = ?"
-        params = (thread_id,)
+        clauses.append("thread_id = ?")
+        params.append(thread_id)
+    if agent:
+        clauses.append("agent = ?")
+        params.append(agent)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(

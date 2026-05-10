@@ -14,8 +14,12 @@ router = APIRouter()
 
 
 @router.get("/runs")
-async def runs(thread_id: str | None = None, limit: int = 100) -> dict:
-    items = await list_runs(thread_id=thread_id, limit=limit)
+async def runs(
+    thread_id: str | None = None,
+    agent: str | None = None,
+    limit: int = 100,
+) -> dict:
+    items = await list_runs(thread_id=thread_id, agent=agent, limit=limit)
     return {"runs": items}
 
 

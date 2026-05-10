@@ -5,14 +5,17 @@ from fastapi import FastAPI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.agent_core import load_agents
+from app.api.agents import router as agents_router
 from app.api.chat import router as chat_router
 from app.api.graph import router as graph_router
+from app.api.knowledge import router as knowledge_router
 from app.api.mcp import router as mcp_router
 from app.api.runs import router as runs_router
 from app.api.threads import router as threads_router
 from app.graph import set_checkpointer
 from app.llm import load_registry
 from app.mcp import server_status as mcp_server_status, shutdown as mcp_shutdown, startup as mcp_startup
+from app.knowledge import init_knowledge
 from app.persistence import init_runs, init_threads
 from app.persistence.threads import DB_PATH
 from app.workflow import load_workflows
@@ -37,6 +40,7 @@ async def lifespan(_: FastAPI):
         set_checkpointer(checkpointer)
         await init_threads()
         await init_runs()
+        await init_knowledge()
 
         await mcp_startup()
         try:
@@ -51,6 +55,8 @@ app.include_router(graph_router)
 app.include_router(threads_router)
 app.include_router(mcp_router)
 app.include_router(runs_router)
+app.include_router(knowledge_router)
+app.include_router(agents_router)
 
 
 @app.get("/health")

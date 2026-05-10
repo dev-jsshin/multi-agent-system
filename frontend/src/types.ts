@@ -118,6 +118,7 @@ export interface ToolResultPayload {
 
 export type StreamEvent =
   | { type: 'thread'; data: string }
+  | { type: 'run'; data: string }
   | { type: 'agent_step'; data: string }
   | { type: 'token'; data: string }
   | { type: 'tool_call'; data: ToolCallPayload }
@@ -183,4 +184,68 @@ export interface RunEvent {
 
 export interface RunDetail extends RunSummary {
   events: RunEvent[]
+}
+
+export interface KnowledgeBase {
+  name: string
+  description: string | null
+  embedding_model: string
+  chunk_chars: number
+  chunk_overlap: number
+  search_k: number
+  documents: number
+  chunks: number
+  size_bytes: number
+  consumers: string[]
+}
+
+export interface KnowledgeDocument {
+  id: string
+  kb_name: string
+  filename: string
+  size_bytes: number
+  uploaded_at: number
+  chunk_count: number
+}
+
+export interface KnowledgeChunk {
+  id: string
+  position: number
+  content: string
+}
+
+export interface KnowledgeSearchResult {
+  id: string
+  doc_id: string
+  filename: string
+  position: number
+  content: string
+  score: number
+}
+
+export interface AgentDetail {
+  name: string
+  kind: AgentKind
+  model: string
+  temperature: number
+  description: string | null
+  delegates_to: string[]
+  mcp_servers: string[]
+  knowledge: string[]
+  max_iterations: number | null
+  prompt: string
+}
+
+export interface WorkflowNodeDetail {
+  id: string
+  agent: string
+  label: string
+  agent_description: string | null
+  agent_model: string | null
+}
+
+export interface WorkflowDetailResponse {
+  name: string
+  description: string | null
+  nodes: WorkflowNodeDetail[]
 }

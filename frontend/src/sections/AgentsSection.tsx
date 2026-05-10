@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Bot, Lock, Plug } from 'lucide-react'
+import { ArrowRight, Bot, ChevronRight, Lock, Plug } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import {
   Directory,
-  DirectoryRow,
   EmptyHero,
   FilterTabs,
   PageHeader,
@@ -62,7 +61,7 @@ export function AgentsSection() {
     <PageShell>
       <PageHeader
         title="에이전트"
-        subtitle="단일 LLM 에이전트. 도구를 직접 쓰거나, 슈퍼바이저로부터 위임받아 실행됩니다."
+        subtitle="이 플랫폼에 등록된 단일 LLM 에이전트. 행을 클릭해 모델·프롬프트·도구·실행 이력을 확인하세요."
         right={
           <span className={TYPE.metaValue}>
             <span className="tabular-nums">{filtered.length}</span>
@@ -106,62 +105,43 @@ export function AgentsSection() {
 
 function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) {
   const tools = info.mcp_servers ?? []
-
   return (
-    <DirectoryRow>
-      {/* Identity */}
-      <div className="flex min-w-0 flex-1 items-start gap-3">
+    <li className="border-t border-[var(--color-line)] first:border-t-0">
+      <Link
+        to={`/agents/${encodeURIComponent(info.name)}`}
+        className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]"
+      >
         <Avatar name={info.name} role="agent" size="md" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
             {delegated && (
               <span
-                title="슈퍼바이저로부터 위임받아 실행되는 워커"
+                title="슈퍼바이저 / 오케스트레이터로부터 위임받아 실행되는 워커"
                 className="font-mono inline-flex flex-shrink-0 items-center gap-1 rounded-full border border-[var(--color-line)] bg-[var(--color-canvas)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]"
               >
                 <Lock className="h-2.5 w-2.5 stroke-[1.75]" />
                 위임 전용
               </span>
             )}
+            {tools.length > 0 && (
+              <span className="font-mono inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-[var(--color-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-brand-ink)]">
+                <Plug className="h-2.5 w-2.5 stroke-[2]" />
+                도구 {tools.length}
+              </span>
+            )}
           </div>
           {info.description && (
-            <p className={cn('break-keep mt-0.5 line-clamp-2', TYPE.rowDesc)}>
+            <p className={cn('break-keep mt-0.5 line-clamp-1', TYPE.rowDesc)}>
               {info.description}
             </p>
           )}
-          {tools.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
-                도구
-              </span>
-              <ul className="flex flex-wrap items-center gap-1">
-                {tools.map((t) => (
-                  <li
-                    key={t}
-                    className="font-mono inline-flex items-center gap-1 rounded-md bg-[var(--color-mute)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink-soft)]"
-                  >
-                    <Plug className="h-2.5 w-2.5 stroke-[1.75] text-[var(--color-brand)]" />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </div>
-      </div>
-
-      <Link
-        to="/chat"
-        state={{ targetAgent: info.name }}
-        className={cn(
-          'inline-flex flex-shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5',
-          'text-[12px] font-semibold text-[var(--color-brand-ink)]',
-          'transition-colors hover:bg-[var(--color-brand-soft)]',
-        )}
-      >
-        테스트 <ArrowRight className="h-3 w-3 stroke-[2.25]" />
+        <span className="hidden flex-shrink-0 items-center gap-1 text-[11.5px] font-semibold text-[var(--color-brand-ink)] opacity-0 transition-opacity sm:inline-flex group-hover:opacity-100">
+          상세 <ArrowRight className="h-3 w-3 stroke-[2]" />
+        </span>
+        <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 stroke-[1.75] text-[var(--color-ink-ghost)]" />
       </Link>
-    </DirectoryRow>
+    </li>
   )
 }

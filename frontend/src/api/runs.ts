@@ -1,11 +1,12 @@
 import type { RunDetail, RunSummary } from '@/types'
 
 export async function fetchRuns(
-  opts: { threadId?: string; limit?: number } = {},
+  opts: { threadId?: string; agent?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<RunSummary[]> {
   const params = new URLSearchParams()
   if (opts.threadId) params.set('thread_id', opts.threadId)
+  if (opts.agent) params.set('agent', opts.agent)
   if (opts.limit) params.set('limit', String(opts.limit))
   const q = params.toString()
   const r = await fetch(`/api/runs${q ? '?' + q : ''}`, { signal })

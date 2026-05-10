@@ -1,0 +1,21 @@
+# Knowledge base catalog.
+# Each entry maps a logical name to its metadata. Documents are uploaded
+# at runtime via the /knowledge UI; chunks are stored in `var/state.db`.
+# Agents declare which bases they can read via `knowledge: [<name>, ...]`
+# in their config.yaml; the corresponding `search_<name>` tools are then
+# auto-injected at agent-compile time.
+
+bases:
+  product_docs:
+    description: 제품 문서 / FAQ / 사용 가이드. 사용자 질문에 대한 사실 기반 답변이 필요할 때 검색
+    embedding_model: gemini-embedding-001
+    chunk_chars: 600
+    chunk_overlap: 80
+    search_k: 4
+
+  team_wiki:
+    description: 팀 내부 위키 / 회의록 / 결정 기록. 사내 정책·이력·맥락이 필요할 때 검색
+    embedding_model: gemini-embedding-001
+    chunk_chars: 600
+    chunk_overlap: 80
+    search_k: 4
