@@ -3,6 +3,7 @@ import { IconRail } from './components/IconRail'
 import { AgentsSection } from './sections/AgentsSection'
 import { ChatSection } from './sections/ChatSection'
 import { HomeSection } from './sections/HomeSection'
+import { RunsSection } from './sections/RunsSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { WorkflowsSection } from './sections/WorkflowsSection'
 import { ChatProvider } from './state/chat-context'
@@ -19,6 +20,7 @@ export default function App() {
             <Route path="/workflows" element={<WorkflowsSection />} />
             <Route path="/agents" element={<AgentsSection />} />
             <Route path="/tools" element={<ToolsSection />} />
+            <Route path="/runs" element={<RunsSection />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>

@@ -21,13 +21,19 @@ class AgentConfig(BaseModel):
     prompt: str = "prompt.md"
     description: str | None = None
     # Workflow role:
-    #   - "agent"      → leaf node, runs a ReAct agent and answers the user
-    #   - "supervisor" → routes to a sub-agent listed in `delegates_to`
-    kind: Literal["agent", "supervisor"] = "agent"
+    #   - "agent"        → leaf node, runs a ReAct agent and answers the user
+    #   - "supervisor"   → one-shot router: picks ONE sub-agent and exits
+    #   - "orchestrator" → iterative router: re-evaluates after each worker,
+    #                      can route again or FINISH (max_iterations bounds it)
+    kind: Literal["agent", "supervisor", "orchestrator"] = "agent"
     delegates_to: list[str] = Field(default_factory=list)
     # MCP server names (from `backend/config/mcp.yaml`). Only meaningful
-    # for `kind: agent` — supervisors do not invoke tools directly.
+    # for `kind: agent` — routers do not invoke tools directly.
     mcp_servers: list[str] = Field(default_factory=list)
+    # For `kind: orchestrator` only: cap on how many worker hops per user
+    # turn before the loop force-finishes (counted from AI messages emitted
+    # since the last HumanMessage). Prevents runaway loops.
+    max_iterations: int = 6
 
 
 class AgentDefinition(BaseModel):

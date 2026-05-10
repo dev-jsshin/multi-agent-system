@@ -1,4 +1,4 @@
-export type AgentKind = 'agent' | 'supervisor'
+export type AgentKind = 'agent' | 'supervisor' | 'orchestrator'
 
 export interface AgentInfo {
   name: string
@@ -27,7 +27,7 @@ export interface HealthResponse {
   workflows: WorkflowInfo[]
 }
 
-export type GraphNodeKind = 'agent' | 'supervisor' | 'sentinel'
+export type GraphNodeKind = 'agent' | 'supervisor' | 'orchestrator' | 'sentinel'
 
 export interface GraphNode {
   id: string
@@ -41,9 +41,11 @@ export interface GraphEdge {
   from: string
   to: string
   conditional?: boolean
+  /** True for back-edges (worker → orchestrator) in iterative loops. */
+  loop?: boolean
 }
 
-export type GraphRunnableKind = 'agent' | 'supervisor' | 'workflow'
+export type GraphRunnableKind = 'agent' | 'supervisor' | 'orchestrator' | 'workflow'
 
 export interface GraphInfo {
   name: string
@@ -145,4 +147,40 @@ export interface MCPServer {
 
 export interface MCPCatalog {
   servers: MCPServer[]
+}
+
+export type RunStatus = 'running' | 'complete' | 'error' | 'aborted'
+
+export interface RunSummary {
+  id: string
+  thread_id: string
+  agent: string
+  user_message: string
+  started_at: number
+  ended_at: number | null
+  duration_ms: number | null
+  status: RunStatus
+  input_tokens: number
+  output_tokens: number
+  tool_calls: number
+  node_visits: number
+  error: string | null
+}
+
+export interface RunEvent {
+  /** seconds since run start */
+  t: number
+  /** kind: 'node' | 'tool' | 'tool_done' | 'tokens' | 'agent_step' */
+  k: string
+  /** node id */
+  n?: string
+  name?: string
+  args?: string
+  result?: string
+  in?: number
+  out?: number
+}
+
+export interface RunDetail extends RunSummary {
+  events: RunEvent[]
 }

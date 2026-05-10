@@ -26,7 +26,7 @@ export function WorkflowsSection() {
 
   const filtered = useMemo(() => {
     return all.filter((it) => {
-      const isComplex = it.kind === 'supervisor' || it.nodes.length >= 4
+      const isComplex = it.kind !== 'workflow' || it.nodes.length >= 4
       if (filter === 'simple' && isComplex) return false
       if (filter === 'complex' && !isComplex) return false
       if (query) {
@@ -45,7 +45,7 @@ export function WorkflowsSection() {
     let simple = 0
     let complex = 0
     for (const it of all) {
-      if (it.kind === 'supervisor' || it.nodes.length >= 4) complex++
+      if (it.kind !== 'workflow' || it.nodes.length >= 4) complex++
       else simple++
     }
     return { all: all.length, simple, complex }
@@ -105,7 +105,7 @@ export function WorkflowsSection() {
 }
 
 function OrchestrationRow({ info }: { info: OrchestrationItem }) {
-  const isBranching = info.kind === 'supervisor'
+  const isBranching = info.kind === 'supervisor' || info.kind === 'orchestrator'
   return (
     <DirectoryRow>
       <div className="flex min-w-0 flex-1 items-start gap-3">

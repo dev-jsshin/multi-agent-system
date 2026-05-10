@@ -1,24 +1,29 @@
 """Node primitives for workflow graphs.
 
-Two node kinds for now:
+Three node kinds:
 
-- `agent_node`     — leaf, wraps a ReAct agent built via the LLM factory.
-                     Streaming events propagate naturally because we use
-                     `create_react_agent`'s compiled subgraph as-is.
-- `supervisor_node`— routing, asks the LLM via `with_structured_output`
-                     which sub-agent should handle the request, then
-                     returns a `Command(goto=<sub-agent>)` so the parent
-                     graph dispatches to the chosen leaf.
+- `agent_node`         — leaf, wraps a ReAct agent built via the LLM
+                         factory. Streaming events propagate naturally
+                         because we use `create_react_agent`'s compiled
+                         subgraph as-is.
+- `supervisor_node`    — one-shot router. Picks one sub-agent via
+                         `with_structured_output` and returns
+                         `Command(goto=<sub-agent>)`.
+- `orchestrator_node`  — iterative router. After each worker returns,
+                         re-evaluates and either routes again or FINISH
+                         (= `Command(goto=END)`). Bounded by
+                         `max_iterations` to keep the loop sane.
 
-Tools are intentionally empty for now — MCP-backed tools are a separate
-step.
+Tools are intentionally empty for routers — MCP-backed tools are wired
+into leaf agents only.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.messages import SystemMessage
+from langgraph.constants import END
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 from langgraph.types import Command
@@ -89,6 +94,81 @@ def supervisor_node(
         # layer surfaces routing via the dedicated `agent_step` SSE event,
         # so a "→ coder: …" note inside `messages` would only pollute the
         # sub-agent's prompt context (some models echo the label back).
+        return Command(goto=target)
+
+    return call
+
+
+def orchestrator_node(
+    definition: AgentDefinition,
+) -> Callable[[WorkflowState], Any]:
+    """Iterative router. Re-entered after every worker completes; decides
+    whether to route again (a different worker, or the same one with
+    follow-up work) or to FINISH the conversation.
+
+    Termination guards (in priority order):
+      1. LLM emits action='FINISH' → END
+      2. AI messages produced since the last HumanMessage exceed
+         `max_iterations` → forced END (loop runaway protection)
+      3. LLM picks an unknown next_agent → fallback to first delegate
+    """
+    cfg = definition.config
+    delegates = list(cfg.delegates_to)
+    if not delegates:
+        raise ValueError(
+            f"Orchestrator {cfg.name!r} has empty delegates_to — nothing to route to.",
+        )
+    max_iter = max(1, cfg.max_iterations)
+    delegates_str = ", ".join(delegates)
+
+    class Decision(BaseModel):
+        action: Literal["ROUTE", "FINISH"] = Field(
+            description=(
+                "ROUTE: hand off to one of the workers for the next step. "
+                "FINISH: the user's request has been fully satisfied; end "
+                "the conversation and return the latest worker output."
+            ),
+        )
+        next_agent: str | None = Field(
+            default=None,
+            description=(
+                "Required when action='ROUTE'. Must be exactly one of: "
+                f"{delegates_str}. Ignored when action='FINISH'."
+            ),
+        )
+        reason: str = Field(
+            description=(
+                "One short sentence in the user's language explaining the "
+                "decision (why route to this worker, or why finish now)."
+            ),
+        )
+
+    llm = build_chat_model(cfg.model, temperature=cfg.temperature)
+    llm_route = llm.with_structured_output(Decision)
+    system = SystemMessage(content=definition.prompt_text)
+
+    async def call(state: WorkflowState) -> Command:
+        msgs = state["messages"]
+        # Count AI hops since the last user turn — bounds the loop without
+        # needing extra state. Each delegate produces ≥1 AI message before
+        # returning to the orchestrator.
+        ai_since_user = 0
+        for m in reversed(msgs):
+            if m.type == "human":
+                break
+            if m.type == "ai":
+                ai_since_user += 1
+        if ai_since_user >= max_iter:
+            return Command(goto=END)
+
+        decision: Decision = await llm_route.ainvoke([system, *msgs])
+        if decision.action == "FINISH":
+            return Command(goto=END)
+        target = (
+            decision.next_agent
+            if decision.next_agent in delegates
+            else delegates[0]
+        )
         return Command(goto=target)
 
     return call

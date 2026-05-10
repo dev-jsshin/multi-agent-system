@@ -1,16 +1,18 @@
-"""POST /chat — server-sent events stream of an agent (or supervisor) reply.
+"""POST /chat — server-sent events stream of an agent / router reply.
 
 Body: { "agent": <agent_name>, "message": <user text>, "thread_id": <optional> }
 
 Events:
-  - "thread"     : the thread_id used (first event, before any tokens)
-  - "agent_step" : a leaf agent has begun producing content. Data is its
-                   name. Used by the client to update which sub-agent is
-                   "talking" — useful when the user picked a supervisor
-                   that delegates to specialists.
-  - "token"      : streamed text chunks from the chat model
-  - "error"      : exception payload (json: {type, message})
-  - "done"       : end-of-stream marker
+  - "thread"      : the thread_id used (first event)
+  - "run"         : the run_id assigned to this turn (second event)
+  - "agent_step"  : a leaf agent has begun producing content. Data is
+                    its name. Used to relabel the active message bubble
+                    in supervisor / orchestrator graphs.
+  - "token"       : streamed text chunks from the chat model
+  - "tool_call"   : tool invocation started
+  - "tool_result" : tool invocation finished
+  - "error"       : exception payload (json: {type, message})
+  - "done"        : end-of-stream marker
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent_core import get_runner, load_agents
-from app.persistence import upsert_thread
+from app.persistence import RunRecorder, new_run_id, upsert_thread
 
 router = APIRouter()
 
@@ -45,29 +47,43 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
     config = {"configurable": {"thread_id": req.thread_id}}
     inputs = {"messages": [{"role": "user", "content": req.message}]}
 
-    # Names of agents whose `kind` is "supervisor". We do not surface
-    # `agent_step` events for these because supervisors do not produce
-    # user-visible content — they only route.
+    # Names of agents whose `kind` is a router (supervisor or orchestrator).
+    # We do not surface `agent_step` events for these — they don't produce
+    # user-visible content; they only emit a structured-output routing
+    # decision. Their token stream is suppressed below for the same reason.
     agents = load_agents()
-    supervisor_nodes = {
-        name for name, d in agents.items() if d.config.kind == "supervisor"
+    router_nodes = {
+        name
+        for name, d in agents.items()
+        if d.config.kind in ("supervisor", "orchestrator")
     }
+
+    run_id = new_run_id()
+    recorder = RunRecorder(
+        run_id=run_id,
+        thread_id=req.thread_id,
+        agent=req.agent,
+        user_message=req.message,
+    )
 
     async def event_stream() -> AsyncIterator[dict]:
         yield {"event": "thread", "data": req.thread_id}
-        # Persist thread metadata up-front so the sidebar populates the
-        # moment the user hits send, even if they navigate away or the LLM
-        # call fails partway through.
+        yield {"event": "run", "data": run_id}
+        # Persist thread metadata + run header up-front so the sidebar
+        # and runs page populate the moment the user hits send.
         try:
             await upsert_thread(
                 thread_id=req.thread_id,
                 agent=req.agent,
                 user_message=req.message,
             )
-        except Exception:  # noqa: BLE001 — never block the stream on metadata writes
+        except Exception:  # noqa: BLE001
             pass
+        await recorder.begin()
 
         current_leaf: str | None = None
+        final_status = "complete"
+        final_error: str | None = None
         try:
             async for event in runner.astream_events(inputs, config=config, version="v2"):
                 kind = event["event"]
@@ -76,68 +92,79 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
 
                 # Tell the client which active node is producing content
                 # so the message bubble label matches the real responder.
-                # We accept any non-internal, non-supervisor node — that
-                # covers leaf agents in supervisor graphs *and* node ids
-                # used inside YAML workflows (e.g. "research", "refine").
                 if (
                     kind == "on_chain_start"
                     and node
                     and node not in _INTERNAL_NODES
-                    and node not in supervisor_nodes
+                    and node not in router_nodes
                     and node != current_leaf
                 ):
                     current_leaf = node
+                    recorder.add_agent_step(node)
                     yield {"event": "agent_step", "data": node}
+
+                # Track every entry into a real (non-internal) graph node
+                # for the per-node visit count + timeline.
+                if (
+                    kind == "on_chain_start"
+                    and node
+                    and node not in _INTERNAL_NODES
+                ):
+                    recorder.add_node_visit(node)
 
                 if kind == "on_chat_model_stream":
                     chunk = event["data"].get("chunk")
                     if chunk is None:
                         continue
-                    # Suppress chunks emitted by a supervisor (its LLM call
-                    # is a structured-output tool call, not user-visible
-                    # prose).
-                    if node and node in supervisor_nodes:
+                    if node and node in router_nodes:
                         continue
                     text = _extract_text(chunk.content)
                     if text:
                         yield {"event": "token", "data": text}
 
-                # MCP / LangChain tool invocations — surface them so the
-                # frontend can render an inline "tool used" card per call.
+                if kind == "on_chat_model_end":
+                    output = event.get("data", {}).get("output")
+                    usage = _extract_usage(output)
+                    if usage:
+                        recorder.add_token_usage(node, usage[0], usage[1])
+
+                # MCP / LangChain tool invocations.
                 if kind == "on_tool_start":
+                    name = event.get("name") or "tool"
+                    args = _coerce_jsonable(event.get("data", {}).get("input"))
+                    recorder.add_tool_call(name, node, _preview(args))
                     yield {
                         "event": "tool_call",
                         "data": json.dumps(
                             {
                                 "id": str(event.get("run_id", "")),
-                                "name": event.get("name") or "tool",
-                                "args": _coerce_jsonable(
-                                    event.get("data", {}).get("input"),
-                                ),
+                                "name": name,
+                                "args": args,
                                 "node": node,
                             }
                         ),
                     }
                 elif kind == "on_tool_end":
+                    name = event.get("name") or "tool"
+                    result = _coerce_jsonable(event.get("data", {}).get("output"))
+                    recorder.add_tool_result(name, node, _preview(result))
                     yield {
                         "event": "tool_result",
                         "data": json.dumps(
                             {
                                 "id": str(event.get("run_id", "")),
-                                "result": _truncate(
-                                    _coerce_jsonable(
-                                        event.get("data", {}).get("output"),
-                                    ),
-                                    1500,
-                                ),
+                                "result": _truncate(result, 1500),
                             }
                         ),
                     }
-        except Exception as exc:  # noqa: BLE001 — surface any agent error to the client
+        except Exception as exc:  # noqa: BLE001
+            final_status = "error"
+            final_error = f"{type(exc).__name__}: {exc}"
             yield {
                 "event": "error",
                 "data": json.dumps({"type": type(exc).__name__, "message": str(exc)}),
             }
+        await recorder.finish(status=final_status, error=final_error)
         yield {"event": "done", "data": ""}
 
     return EventSourceResponse(event_stream())
@@ -181,3 +208,35 @@ def _truncate(value: object, max_chars: int) -> object:
     if isinstance(value, str) and len(value) > max_chars:
         return value[:max_chars] + f"… (+{len(value) - max_chars} chars)"
     return value
+
+
+def _preview(value: object, n: int = 200) -> str:
+    """Compact textual preview for the run event log."""
+    try:
+        s = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        s = str(value)
+    return s[:n]
+
+
+def _extract_usage(output: object) -> tuple[int, int] | None:
+    """Pull (input_tokens, output_tokens) out of an AIMessage or chat result.
+
+    LangChain attaches `usage_metadata` to the final AIMessage of a model
+    call. Different providers populate slightly different shapes; this
+    helper handles the common cases.
+    """
+    if output is None:
+        return None
+    usage = getattr(output, "usage_metadata", None)
+    if isinstance(usage, dict):
+        return int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+    # Some providers expose response_metadata.token_usage instead
+    rm = getattr(output, "response_metadata", None)
+    if isinstance(rm, dict):
+        u = rm.get("token_usage") or rm.get("usage")
+        if isinstance(u, dict):
+            inp = u.get("prompt_tokens") or u.get("input_tokens") or 0
+            out = u.get("completion_tokens") or u.get("output_tokens") or 0
+            return int(inp), int(out)
+    return None

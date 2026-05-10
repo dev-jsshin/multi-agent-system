@@ -27,7 +27,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent_core.registry import AgentDefinition, get_agent
-from app.graph.nodes import agent_node, supervisor_node
+from app.graph.nodes import agent_node, orchestrator_node, supervisor_node
 from app.graph.state import WorkflowState
 from app.workflow.registry import load_workflows
 from app.workflow.schema import (
@@ -68,6 +68,8 @@ def get_workflow(name: str) -> CompiledStateGraph:
     definition = get_agent(name)
     if definition.config.kind == "supervisor":
         return _build_supervisor_workflow(definition)
+    if definition.config.kind == "orchestrator":
+        return _build_orchestrator_workflow(definition)
     return _build_simple_workflow(definition)
 
 
@@ -76,6 +78,37 @@ def _build_simple_workflow(definition: AgentDefinition) -> CompiledStateGraph:
     graph.add_node(definition.config.name, agent_node(definition))
     graph.set_entry_point(definition.config.name)
     graph.add_edge(definition.config.name, END)
+    return graph.compile(checkpointer=_checkpointer)
+
+
+def _build_orchestrator_workflow(definition: AgentDefinition) -> CompiledStateGraph:
+    """Build the iterative router topology:
+
+        START → orchestrator → worker_i → orchestrator → ... → END
+
+    Each worker returns to the orchestrator (back-edge) instead of going
+    directly to END. The orchestrator's `Command(goto=END)` is what ends
+    the loop (either by LLM decision or the max-iterations guard).
+    """
+    name = definition.config.name
+    delegates = definition.config.delegates_to
+
+    graph = StateGraph(WorkflowState)
+    graph.add_node(name, orchestrator_node(definition))
+    graph.set_entry_point(name)
+
+    for sub_name in delegates:
+        sub_def = get_agent(sub_name)
+        if sub_def.config.kind != "agent":
+            raise ValueError(
+                f"Orchestrator {name!r} delegates to {sub_name!r}, which is "
+                f"not a leaf agent (kind={sub_def.config.kind!r}). "
+                "Nested orchestrators / supervisors are not supported.",
+            )
+        graph.add_node(sub_name, agent_node(sub_def))
+        # Back-edge: workers return to the orchestrator for re-evaluation.
+        graph.add_edge(sub_name, name)
+
     return graph.compile(checkpointer=_checkpointer)
 
 

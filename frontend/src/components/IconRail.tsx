@@ -1,4 +1,4 @@
-import { Bot, Home, MessagesSquare, Wrench, Workflow } from 'lucide-react'
+import { Activity, Bot, Home, MessagesSquare, Wrench, Workflow } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { cn } from '@/lib/cn'
 
@@ -15,6 +15,7 @@ const sections: Section[] = [
   { to: '/workflows', icon: Workflow, label: '워크플로우' },
   { to: '/agents', icon: Bot, label: '에이전트' },
   { to: '/tools', icon: Wrench, label: '도구' },
+  { to: '/runs', icon: Activity, label: '실행 이력' },
 ]
 
 export function IconRail() {

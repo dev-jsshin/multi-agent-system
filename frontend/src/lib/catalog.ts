@@ -12,16 +12,14 @@ import type { AgentInfo, HealthResponse, WorkflowInfo } from '@/types'
 export interface OrchestrationItem {
   name: string
   description: string | null
-  kind: 'workflow' | 'supervisor'
+  kind: 'workflow' | 'supervisor' | 'orchestrator'
   /**
    * For 'workflow': the ordered node sequence as defined in YAML.
-   * For 'supervisor': one entry per delegate (fan-out targets).
+   * For 'supervisor' / 'orchestrator': one entry per delegate.
    */
   nodes: { id: string; agent: string; label: string }[]
-  /** Original WorkflowInfo (only for workflow kind) — kept in case something needs it. */
   workflow?: WorkflowInfo
-  /** Original AgentInfo (only for supervisor kind). */
-  supervisor?: AgentInfo
+  router?: AgentInfo
 }
 
 export function buildOrchestrations(health: HealthResponse | null): OrchestrationItem[] {
@@ -35,17 +33,17 @@ export function buildOrchestrations(health: HealthResponse | null): Orchestratio
     workflow: w,
   }))
 
-  const supervisors: OrchestrationItem[] = health.agents
-    .filter((a) => a.kind === 'supervisor')
+  const routers: OrchestrationItem[] = health.agents
+    .filter((a) => a.kind === 'supervisor' || a.kind === 'orchestrator')
     .map((a) => ({
       name: a.name,
       description: a.description,
-      kind: 'supervisor',
+      kind: a.kind as 'supervisor' | 'orchestrator',
       nodes: a.delegates_to.map((d) => ({ id: d, agent: d, label: d })),
-      supervisor: a,
+      router: a,
     }))
 
-  return [...workflows, ...supervisors]
+  return [...workflows, ...routers]
 }
 
 /**

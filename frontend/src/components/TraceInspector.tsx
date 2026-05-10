@@ -51,7 +51,7 @@ type NodeStatus = 'idle' | 'active' | 'complete' | 'final'
 
 interface NodeData extends Record<string, unknown> {
   label: string
-  kind: 'agent' | 'supervisor' | 'sentinel'
+  kind: 'agent' | 'supervisor' | 'orchestrator' | 'sentinel'
   agent?: string
   description?: string | null
   sentinel?: 'start' | 'end'
@@ -408,7 +408,7 @@ function hash(s: string): number {
 }
 
 function iconForAgent(agent: string | undefined, kind: NodeData['kind']): LucideIcon {
-  if (kind === 'supervisor') return GitBranch
+  if (kind === 'supervisor' || kind === 'orchestrator') return GitBranch
   const a = (agent ?? '').toLowerCase()
   if (a.includes('research')) return Search
   if (a.includes('writ')) return PenLine
@@ -421,7 +421,7 @@ function PillNode({ data }: NodeProps<RFNode<NodeData>>) {
   const isActive = data.status === 'active'
   const isComplete = data.status === 'complete'
   const palette =
-    data.kind === 'supervisor'
+    data.kind === 'supervisor' || data.kind === 'orchestrator'
       ? { bg: '#E0F2FE', fg: '#0C4A6E' }
       : PALETTE[hash(data.agent ?? data.label) % PALETTE.length]!
   const Icon = iconForAgent(data.agent, data.kind)
@@ -598,9 +598,9 @@ function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
   nodes: RFNode<NodeData>[]
   edges: Edge[]
 } {
-  const isSupervisor = graph.kind === 'supervisor'
-  const supervisorId = isSupervisor
-    ? graph.nodes.find((n) => n.kind === 'supervisor')?.id
+  const isRouter = graph.kind === 'supervisor' || graph.kind === 'orchestrator'
+  const routerId = isRouter
+    ? graph.nodes.find((n) => n.kind === 'supervisor' || n.kind === 'orchestrator')?.id
     : null
 
   const raw: RFNode<NodeData>[] = graph.nodes.map((n) => {
@@ -635,12 +635,13 @@ function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
 
   const edges: Edge[] = graph.edges.map((e, i) => {
     const isConditional = !!e.conditional
+    const isLoop = !!e.loop
     const targetActive = busy && activeNode === e.to
     const traversed = history.includes(e.to)
     const sourceTraversed =
       e.from === '__start__' ||
       history.includes(e.from) ||
-      (isSupervisor && e.from === supervisorId && history.length > 0)
+      (isRouter && e.from === routerId && history.length > 0)
 
     const isActiveEdge = targetActive && sourceTraversed
     const isCompleteEdge = traversed && !targetActive
@@ -649,7 +650,9 @@ function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
       ? 'var(--color-brand)'
       : isCompleteEdge
         ? 'rgba(14, 165, 233, 0.55)'
-        : 'var(--color-line-strong)'
+        : isLoop
+          ? 'rgba(14, 165, 233, 0.32)'
+          : 'var(--color-line-strong)'
 
     return {
       id: `e-${i}-${e.from}-${e.to}`,
@@ -661,13 +664,20 @@ function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
         stroke: color,
         strokeWidth: isActiveEdge ? 2 : 1.25,
         strokeLinecap: 'round',
-        strokeDasharray:
-          isActiveEdge ? '6 5' : isConditional && !isCompleteEdge ? '4 4' : undefined,
+        strokeDasharray: isActiveEdge
+          ? '6 5'
+          : (isConditional && !isCompleteEdge) || isLoop
+            ? '4 4'
+            : undefined,
       },
     }
   })
 
-  const positioned = layout(raw, edges)
+  // Pass forward edges only to dagre so loop back-edges don't flatten
+  // the layout. The back-edges still render via React Flow using the
+  // node positions dagre computed.
+  const layoutEdges = edges.filter((_, i) => !graph.edges[i]!.loop)
+  const positioned = layout(raw, layoutEdges)
   return { nodes: positioned, edges }
 }
 
@@ -688,8 +698,9 @@ function computeNodeStatus({
   }
   if (n.id === activeNode) return 'active'
   if (history.includes(n.id)) return 'complete'
-  if (n.kind === 'supervisor' && history.length > 0) return 'complete'
-  if (n.kind === 'supervisor' && busy && history.length === 0) return 'active'
+  const isRouter = n.kind === 'supervisor' || n.kind === 'orchestrator'
+  if (isRouter && history.length > 0) return 'complete'
+  if (isRouter && busy && history.length === 0) return 'active'
   return 'idle'
 }
 
@@ -728,7 +739,7 @@ function KindGlyph({
   const Icon =
     kind === 'workflow'
       ? Workflow
-      : kind === 'supervisor'
+      : kind === 'supervisor' || kind === 'orchestrator'
         ? GitBranch
         : kind === 'agent'
           ? Layers
@@ -756,6 +767,8 @@ function kindLabel(kind: GraphRunnableKind | undefined): string {
   switch (kind) {
     case 'workflow':
       return '워크플로우'
+    case 'orchestrator':
+      return '오케스트레이터'
     case 'supervisor':
       return '슈퍼바이저'
     case 'agent':

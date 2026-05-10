@@ -62,11 +62,12 @@ def _from_workflow(wf) -> dict[str, object]:
 def _from_agent(definition, agents) -> dict[str, object]:
     cfg = definition.config
 
-    if cfg.kind == "supervisor":
+    if cfg.kind in ("supervisor", "orchestrator"):
+        is_orchestrator = cfg.kind == "orchestrator"
         delegates = cfg.delegates_to
         nodes = [
             {"id": START, "kind": "sentinel", "label": "start"},
-            {"id": cfg.name, "kind": "supervisor", "label": cfg.name},
+            {"id": cfg.name, "kind": cfg.kind, "label": cfg.name},
             *[
                 {
                     "id": d,
@@ -81,14 +82,22 @@ def _from_agent(definition, agents) -> dict[str, object]:
             ],
             {"id": END, "kind": "sentinel", "label": "end"},
         ]
-        edges = [
+        edges: list[dict[str, object]] = [
             {"from": START, "to": cfg.name},
+            # Forward edges: router → workers (conditional — picked one per hop)
             *[{"from": cfg.name, "to": d, "conditional": True} for d in delegates],
-            *[{"from": d, "to": END} for d in delegates],
         ]
+        if is_orchestrator:
+            # Workers return to the orchestrator after each turn (back-edge),
+            # and the orchestrator decides FINISH explicitly.
+            edges.extend({"from": d, "to": cfg.name, "loop": True} for d in delegates)
+            edges.append({"from": cfg.name, "to": END, "conditional": True})
+        else:
+            # One-shot supervisor: workers go straight to END.
+            edges.extend({"from": d, "to": END} for d in delegates)
         return {
             "name": cfg.name,
-            "kind": "supervisor",
+            "kind": cfg.kind,
             "description": cfg.description,
             "nodes": nodes,
             "edges": edges,
