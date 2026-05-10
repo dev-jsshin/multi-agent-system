@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent_core import get_runner, load_agents
+from app.persistence import upsert_thread
 
 router = APIRouter()
 
@@ -54,6 +55,18 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
 
     async def event_stream() -> AsyncIterator[dict]:
         yield {"event": "thread", "data": req.thread_id}
+        # Persist thread metadata up-front so the sidebar populates the
+        # moment the user hits send, even if they navigate away or the LLM
+        # call fails partway through.
+        try:
+            await upsert_thread(
+                thread_id=req.thread_id,
+                agent=req.agent,
+                user_message=req.message,
+            )
+        except Exception:  # noqa: BLE001 — never block the stream on metadata writes
+            pass
+
         current_leaf: str | None = None
         try:
             async for event in runner.astream_events(inputs, config=config, version="v2"):

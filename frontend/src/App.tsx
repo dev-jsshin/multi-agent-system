@@ -6,15 +6,16 @@ import { Composer } from './components/Composer'
 import { TraceInspector } from './components/TraceInspector'
 import { useAgents } from './hooks/useAgents'
 import { useChat } from './hooks/useChat'
+import { useThreads } from './hooks/useThreads'
+import { deleteThread, fetchThreadDetail } from './api/threads'
 
 export default function App() {
   const { health, state: connection } = useAgents()
-  const [agent, setAgent] = useState<string | null>(null)
+  const { threads, loading: threadsLoading, refresh: refreshThreads } = useThreads()
+  const chat = useChat()
   const [draft, setDraft] = useState('')
   const [showInspector, setShowInspector] = useState(true)
-  const chat = useChat({ agent: agent ?? '' })
 
-  // Hide sub-agents that are only reachable through a supervisor.
   const visibleAgents = useMemo(() => {
     const allAgents = health?.agents ?? []
     const delegated = new Set(allAgents.flatMap((a) => a.delegates_to ?? []))
@@ -23,26 +24,31 @@ export default function App() {
 
   const workflows = health?.workflows ?? []
 
-  // Default-select once /health resolves; prefer a workflow, then a
-  // supervisor, then any standalone agent.
+  // Default-select once /health resolves and we don't yet have a target.
   useEffect(() => {
-    if (agent) return
+    if (chat.agent) return
     if (workflows.length) {
-      setAgent(workflows[0]!.name)
+      chat.selectAgent(workflows[0]!.name)
       return
     }
     if (visibleAgents.length) {
       const supervisor = visibleAgents.find((a) => a.kind === 'supervisor')
-      setAgent((supervisor ?? visibleAgents[0]!).name)
+      chat.selectAgent((supervisor ?? visibleAgents[0]!).name)
     }
-  }, [agent, visibleAgents, workflows])
+  }, [chat, visibleAgents, workflows])
 
-  // ⌘/Ctrl + N starts a new conversation
+  // Whenever a thread is created or opened, refresh the sidebar list so
+  // the new entry shows up immediately.
+  useEffect(() => {
+    if (chat.threadId) void refreshThreads()
+  }, [chat.threadId, refreshThreads])
+
+  // ⌘/Ctrl + N starts a new draft (does NOT abort background streams).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault()
-        chat.reset()
+        chat.newChat()
         setDraft('')
       }
     }
@@ -51,21 +57,43 @@ export default function App() {
   }, [chat])
 
   const handleSelectAgent = (a: string) => {
-    if (a === agent) return
-    chat.reset()
+    if (a === chat.agent && !chat.threadId) return
+    chat.selectAgent(a)
     setDraft('')
-    setAgent(a)
   }
 
   const handleNewConversation = () => {
-    chat.reset()
+    chat.newChat()
     setDraft('')
+  }
+
+  const handleSelectThread = async (id: string) => {
+    if (id === chat.threadId) return
+    try {
+      const detail = await fetchThreadDetail(id)
+      chat.selectThread(detail)
+      setDraft('')
+    } catch (e) {
+      console.error('thread load failed', e)
+    }
+  }
+
+  const handleDeleteThread = async (id: string) => {
+    try {
+      await deleteThread(id)
+      chat.removeThread(id)
+      await refreshThreads()
+    } catch (e) {
+      console.error('thread delete failed', e)
+    }
   }
 
   const handleSend = () => {
     const text = draft
     setDraft('')
-    chat.send(text)
+    // Fire and forget — the stream lives in `chat.threads` and continues
+    // even if the user navigates away.
+    void chat.send(text)
   }
 
   return (
@@ -73,17 +101,22 @@ export default function App() {
       <Sidebar
         agents={visibleAgents}
         workflows={workflows}
-        selectedAgent={agent}
+        threads={threads}
+        threadsLoading={threadsLoading}
+        selectedAgent={chat.agent}
         onSelectAgent={handleSelectAgent}
+        onSelectThread={handleSelectThread}
+        onDeleteThread={handleDeleteThread}
         onNewConversation={handleNewConversation}
         health={health}
         connection={connection}
         threadId={chat.threadId}
+        isThreadStreaming={chat.isStreaming}
       />
 
       <main className="flex h-full flex-1 flex-col">
         <TopBar
-          agent={agent}
+          agent={chat.agent}
           threadId={chat.threadId}
           busy={chat.busy}
           onStop={chat.stop}
@@ -94,25 +127,25 @@ export default function App() {
         <div className="flex-1 overflow-y-auto scrollbar-thin">
           <MessageList
             messages={chat.messages}
-            agent={agent}
+            agent={chat.agent}
             onPromptClick={setDraft}
           />
         </div>
 
         <Composer
-          agent={agent}
+          agent={chat.agent}
           value={draft}
           onChange={setDraft}
           onSend={handleSend}
           onStop={chat.stop}
           busy={chat.busy}
-          disabled={!agent || connection === 'offline'}
+          disabled={!chat.agent || connection === 'offline'}
         />
       </main>
 
-      {showInspector && agent && (
+      {showInspector && chat.agent && (
         <TraceInspector
-          runnable={agent}
+          runnable={chat.agent}
           activeNode={chat.activeNode}
           busy={chat.busy}
           onClose={() => setShowInspector(false)}

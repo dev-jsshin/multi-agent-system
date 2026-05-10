@@ -4,6 +4,7 @@ import {
   MessagesSquare,
   Plus,
   Sparkles,
+  Trash2,
   Users,
   Workflow,
 } from 'lucide-react'
@@ -12,6 +13,7 @@ import type {
   AgentInfo,
   ConnectionState,
   HealthResponse,
+  ThreadSummary,
   WorkflowInfo,
 } from '@/types'
 import { Avatar } from './Avatar'
@@ -20,23 +22,33 @@ import { Brand } from './Brand'
 interface SidebarProps {
   agents: AgentInfo[]
   workflows: WorkflowInfo[]
+  threads: ThreadSummary[]
+  threadsLoading: boolean
   selectedAgent: string | null
   onSelectAgent: (a: string) => void
+  onSelectThread: (id: string) => void
+  onDeleteThread: (id: string) => void
   onNewConversation: () => void
   health: HealthResponse | null
   connection: ConnectionState
   threadId: string | null
+  isThreadStreaming?: (id: string) => boolean
 }
 
 export function Sidebar({
   agents,
   workflows,
+  threads,
+  threadsLoading,
   selectedAgent,
   onSelectAgent,
+  onSelectThread,
+  onDeleteThread,
   onNewConversation,
   health,
   connection,
   threadId,
+  isThreadStreaming,
 }: SidebarProps) {
   const ctaDisabled = !selectedAgent || connection === 'offline'
 
@@ -101,11 +113,28 @@ export function Sidebar({
             label="최근 대화"
             right={
               <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">
-                0
+                {threads.length}
               </span>
             }
           >
-            <RecentEmpty />
+            {threadsLoading && threads.length === 0 ? (
+              <RecentEmpty loading />
+            ) : threads.length === 0 ? (
+              <RecentEmpty />
+            ) : (
+              <ul className="space-y-px">
+                {threads.map((t) => (
+                  <ThreadRow
+                    key={t.id}
+                    info={t}
+                    active={t.id === threadId}
+                    streaming={isThreadStreaming?.(t.id) ?? false}
+                    onClick={() => onSelectThread(t.id)}
+                    onDelete={() => onDeleteThread(t.id)}
+                  />
+                ))}
+              </ul>
+            )}
           </Section>
         </Group>
 
@@ -231,15 +260,111 @@ function Section({
   )
 }
 
-function RecentEmpty() {
+function RecentEmpty({ loading }: { loading?: boolean }) {
   return (
     <div className="flex items-start gap-2.5 rounded-md border border-dashed border-[var(--color-line)] bg-[var(--color-canvas)]/50 px-3 py-2.5">
       <MessagesSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 stroke-[1.5] text-[var(--color-ink-ghost)]" />
       <p className="break-keep text-[11.5px] leading-snug text-[var(--color-ink-faint)]">
-        대화 내역은 다음 단계에서 영속 저장이 추가되면 여기에 표시됩니다.
+        {loading ? '불러오는 중…' : '아직 대화가 없습니다. 메시지를 보내면 여기 저장돼요.'}
       </p>
     </div>
   )
+}
+
+function ThreadRow({
+  info,
+  active,
+  streaming,
+  onClick,
+  onDelete,
+}: {
+  info: ThreadSummary
+  active: boolean
+  streaming: boolean
+  onClick: () => void
+  onDelete: () => void
+}) {
+  return (
+    <li>
+      <button
+        onClick={onClick}
+        className={cn(
+          'group/row relative flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left',
+          'transition-colors duration-100',
+          active ? 'bg-[var(--color-mute-2)]' : 'hover:bg-[var(--color-mute)]',
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
+        )}
+        <MessagesSquare
+          className={cn(
+            'mt-0.5 h-3 w-3 flex-shrink-0 stroke-[1.75]',
+            active ? 'text-[var(--color-brand)]' : 'text-[var(--color-ink-faint)]',
+          )}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                'break-keep block truncate text-[12px] font-semibold',
+                active
+                  ? 'text-[var(--color-ink)]'
+                  : 'text-[var(--color-ink-soft)] group-hover/row:text-[var(--color-ink)]',
+              )}
+            >
+              {info.title || '(제목 없음)'}
+            </span>
+            {streaming && (
+              <span
+                title="응답 생성 중"
+                className="inline-block h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-[var(--color-brand)]"
+              />
+            )}
+          </span>
+          <span className="font-mono mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--color-ink-faint)]">
+            <span className="truncate">{info.agent}</span>
+            <span className="text-[var(--color-ink-ghost)]">·</span>
+            <span>{streaming ? '생성 중…' : relativeTime(info.updated_at)}</span>
+          </span>
+        </span>
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label="대화 삭제"
+          title="대화 삭제"
+          onClick={(e) => {
+            e.stopPropagation()
+            if (window.confirm('이 대화를 삭제할까요?')) onDelete()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              e.stopPropagation()
+              if (window.confirm('이 대화를 삭제할까요?')) onDelete()
+            }
+          }}
+          className={cn(
+            'mt-0.5 grid h-4 w-4 flex-shrink-0 cursor-pointer place-items-center rounded',
+            'opacity-0 transition-opacity group-hover/row:opacity-100',
+            'text-[var(--color-ink-faint)] hover:bg-[var(--color-stop-soft)] hover:text-[var(--color-stop)]',
+          )}
+        >
+          <Trash2 className="h-2.5 w-2.5 stroke-[1.75]" />
+        </span>
+      </button>
+    </li>
+  )
+}
+
+function relativeTime(unix: number): string {
+  const diff = Date.now() / 1000 - unix
+  if (diff < 60) return '방금'
+  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`
+  if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}일 전`
+  const d = new Date(unix * 1000)
+  return `${d.getMonth() + 1}/${d.getDate()}`
 }
 
 function WorkflowEmpty() {

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -35,9 +36,26 @@ from app.workflow.schema import (
     WorkflowDef,
 )
 
-# Single in-process checkpointer shared by every compiled workflow.
-# Threads are isolated by `thread_id`, so this is safe across agents.
-_checkpointer = MemorySaver()
+# Default to in-memory; the FastAPI lifespan swaps in an AsyncSqliteSaver
+# at startup so threads survive restarts. All compiled graphs cache the
+# checkpointer reference, so swapping at runtime requires invalidating
+# the cache — see `set_checkpointer`.
+_checkpointer: BaseCheckpointSaver = MemorySaver()
+
+
+def set_checkpointer(cp: BaseCheckpointSaver) -> None:
+    """Install a new checkpointer and invalidate compiled graph cache.
+
+    Compiled `StateGraph`s bind their checkpointer at compile time, so
+    we have to drop the lru_cache when the checkpointer changes.
+    """
+    global _checkpointer
+    _checkpointer = cp
+    get_workflow.cache_clear()
+
+
+def current_checkpointer() -> BaseCheckpointSaver:
+    return _checkpointer
 
 
 @lru_cache(maxsize=None)

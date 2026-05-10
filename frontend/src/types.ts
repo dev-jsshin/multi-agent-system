@@ -52,6 +52,25 @@ export interface GraphInfo {
   edges: GraphEdge[]
 }
 
+export interface ThreadSummary {
+  id: string
+  agent: string
+  title: string
+  created_at: number
+  updated_at: number
+  message_count: number
+}
+
+export interface ThreadDetail extends ThreadSummary {
+  messages: ReplayedMessage[]
+}
+
+export interface ReplayedMessage {
+  role: 'user' | 'assistant'
+  content: string
+  agent: string | null
+}
+
 export type Role = 'user' | 'assistant'
 
 export interface ToolCall {

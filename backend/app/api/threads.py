@@ -1,0 +1,114 @@
+"""Thread history API.
+
+Lists past conversations (`GET /threads`), reloads a single thread's
+messages (`GET /threads/{id}`), and removes one (`DELETE /threads/{id}`).
+The list comes from our `threads` metadata table; message reload uses
+the LangGraph checkpointer (whatever is currently installed — defaults
+to AsyncSqliteSaver in production).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+
+from app.agent_core import get_runner
+from app.persistence import (
+    ThreadInfo,
+    delete_thread,
+    get_thread,
+    list_threads,
+)
+
+router = APIRouter()
+
+
+@router.get("/threads")
+async def list_endpoint(limit: int = 50) -> dict[str, list[dict[str, Any]]]:
+    rows = await list_threads(limit=limit)
+    return {"threads": [_serialize_info(r) for r in rows]}
+
+
+@router.get("/threads/{thread_id}")
+async def detail_endpoint(thread_id: str) -> dict[str, Any]:
+    info = await get_thread(thread_id)
+    if not info:
+        raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
+
+    runner = get_runner(info.agent)
+    state = await runner.aget_state({"configurable": {"thread_id": thread_id}})
+    raw_messages: list[BaseMessage] = list(state.values.get("messages", []))
+
+    return {
+        **_serialize_info(info),
+        "messages": [
+            m for m in (_serialize_message(msg) for msg in raw_messages) if m
+        ],
+    }
+
+
+@router.delete("/threads/{thread_id}")
+async def delete_endpoint(thread_id: str) -> dict[str, str]:
+    info = await get_thread(thread_id)
+    if not info:
+        raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
+    # Drop checkpointer rows too, otherwise the thread "comes back" if
+    # the user starts a new chat with the same thread_id.
+    runner = get_runner(info.agent)
+    cp = getattr(runner, "checkpointer", None)
+    if cp is not None and hasattr(cp, "adelete_thread"):
+        try:
+            await cp.adelete_thread(thread_id)
+        except Exception:  # noqa: BLE001
+            pass
+    await delete_thread(thread_id)
+    return {"status": "deleted", "id": thread_id}
+
+
+def _serialize_info(info: ThreadInfo) -> dict[str, Any]:
+    return {
+        "id": info.id,
+        "agent": info.agent,
+        "title": info.title,
+        "created_at": info.created_at,
+        "updated_at": info.updated_at,
+        "message_count": info.message_count,
+    }
+
+
+def _serialize_message(m: BaseMessage) -> dict[str, Any] | None:
+    """Convert a LangChain message into the shape the frontend's
+    ChatMessage expects. Tool messages and system notes are dropped —
+    the UI only renders user / assistant turns.
+    """
+    if isinstance(m, HumanMessage):
+        return {
+            "role": "user",
+            "content": _extract_text(m.content),
+            "agent": None,
+        }
+    if isinstance(m, AIMessage):
+        text = _extract_text(m.content)
+        if not text:
+            return None  # tool-call-only AI turn — skip in replay
+        return {
+            "role": "assistant",
+            "content": text,
+            "agent": getattr(m, "name", None),
+        }
+    return None
+
+
+def _extract_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(block.get("text", ""))
+            elif isinstance(block, str):
+                parts.append(block)
+        return "".join(parts)
+    return ""

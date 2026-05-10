@@ -103,7 +103,7 @@ Server-Sent Events 로 응답 토큰을 스트리밍한다.
 - `error` — 에러 발생 시 `{"type": ..., "message": ...}`
 - `done` — 스트림 종료
 
-대화 메모리는 in-process `MemorySaver` (서버 재시작 시 휘발). 영속 저장은 후속 단계.
+대화 상태는 SQLite (`backend/var/state.db`) 에 저장된다. LangGraph `AsyncSqliteSaver` 가 체크포인트(메시지 히스토리 + 그래프 상태) 를 담당하고, 별도의 `threads` 메타데이터 테이블이 사이드바 "최근 대화" 목록 (제목, 에이전트, 메시지 수, 갱신 시각) 을 채운다. 서버 재시작해도 스레드가 살아 있으며, 사이드바에서 클릭하면 이전 대화로 그대로 이어 쓸 수 있다.
 
 ## 에이전트 추가하기
 
@@ -206,7 +206,7 @@ edges:
 | 트랙 | 상태 | 설명 |
 |---|---|---|
 | **MCP 통합** | ✅ v1 | filesystem MCP 서버 연동, 에이전트별 화이트리스트, 도구 호출/응답 SSE 이벤트, 프런트 inline 카드 렌더 |
-| 영속 저장 | ⏳ | SQLite/Postgres 체크포인터, 사이드바 "최근 대화" 채우기, 검색 |
+| **영속 저장** | ✅ v1 | `AsyncSqliteSaver` 체크포인터 + `threads` 메타데이터 테이블, 사이드바 "최근 대화" 클릭 시 리플레이, 삭제 지원 (검색은 후속) |
 | 관측성 | ⏳ | 토큰/비용/지연 per-turn, OpenTelemetry → Langfuse/Phoenix |
 | 인증/멀티유저 | ⏳ | SSO, 워크스페이스, RBAC (이때 Spring Boot BFF 도입 검토) |
 | UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
