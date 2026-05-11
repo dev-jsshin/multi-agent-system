@@ -1,4 +1,4 @@
-import type { AgentInfo, HealthResponse, WorkflowInfo } from '@/types'
+import type { AgentInfo, CatalogSource, HealthResponse, WorkflowInfo } from '@/types'
 
 /**
  * "오케스트레이션" — anything that coordinates other agents.
@@ -20,6 +20,7 @@ export interface OrchestrationItem {
   nodes: { id: string; agent: string; label: string }[]
   workflow?: WorkflowInfo
   router?: AgentInfo
+  source?: CatalogSource
 }
 
 export function buildOrchestrations(health: HealthResponse | null): OrchestrationItem[] {
@@ -31,6 +32,7 @@ export function buildOrchestrations(health: HealthResponse | null): Orchestratio
     kind: 'workflow',
     nodes: w.nodes,
     workflow: w,
+    source: w.source,
   }))
 
   const routers: OrchestrationItem[] = health.agents
@@ -41,6 +43,7 @@ export function buildOrchestrations(health: HealthResponse | null): Orchestratio
       kind: a.kind as 'supervisor' | 'orchestrator',
       nodes: a.delegates_to.map((d) => ({ id: d, agent: d, label: d })),
       router: a,
+      source: a.source,
     }))
 
   return [...workflows, ...routers]

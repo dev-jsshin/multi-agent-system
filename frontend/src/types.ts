@@ -1,4 +1,5 @@
 export type AgentKind = 'agent' | 'supervisor' | 'orchestrator'
+export type CatalogSource = 'yaml' | 'db'
 
 export interface AgentInfo {
   name: string
@@ -6,6 +7,8 @@ export interface AgentInfo {
   description: string | null
   delegates_to: string[]
   mcp_servers?: string[]
+  /** Provenance — whether this entry came from a YAML built-in or the DB user catalog. */
+  source?: CatalogSource
 }
 
 export interface WorkflowNodeInfo {
@@ -18,6 +21,7 @@ export interface WorkflowInfo {
   name: string
   description: string | null
   nodes: WorkflowNodeInfo[]
+  source?: CatalogSource
 }
 
 export interface HealthResponse {
@@ -133,9 +137,11 @@ export interface MCPTool {
   description: string
 }
 
+export type MCPTransport = 'stdio' | 'sse' | 'streamable_http'
+
 export interface MCPServer {
   name: string
-  transport: 'stdio' | 'sse' | 'streamable_http'
+  transport: MCPTransport
   description: string | null
   available: boolean
   error: string | null
@@ -144,6 +150,7 @@ export interface MCPServer {
   url: string | null
   tools: MCPTool[]
   consumers: string[]
+  source?: CatalogSource
 }
 
 export interface MCPCatalog {
@@ -234,6 +241,33 @@ export interface AgentDetail {
   knowledge: string[]
   max_iterations: number | null
   prompt: string
+  source?: CatalogSource
+}
+
+/** Payload for POST /agents and PUT /agents/{name}. */
+export interface AgentUpsert {
+  name: string
+  kind: AgentKind
+  model: string
+  temperature: number
+  prompt: string
+  description: string | null
+  delegates_to: string[]
+  mcp_servers: string[]
+  knowledge: string[]
+  max_iterations: number
+}
+
+/** Payload for POST /mcp and PUT /mcp/{name}. */
+export interface MCPServerUpsert {
+  name: string
+  transport: MCPTransport
+  command: string | null
+  args: string[]
+  env: Record<string, string>
+  url: string | null
+  description: string | null
+  tool_descriptions: Record<string, string>
 }
 
 export interface WorkflowNodeDetail {

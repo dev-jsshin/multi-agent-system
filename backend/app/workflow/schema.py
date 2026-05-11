@@ -7,6 +7,8 @@ turns a `WorkflowDef` into a runnable LangGraph.
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 START_SENTINEL = "__start__"
@@ -45,3 +47,6 @@ class WorkflowDef(BaseModel):
     description: str | None = None
     nodes: list[WorkflowNode]
     edges: list[WorkflowEdge]
+    # Provenance — set by the registry, not by YAML files. Surfaced in
+    # API responses so the admin UI can mark built-ins differently.
+    source: Literal["yaml", "db"] = "yaml"

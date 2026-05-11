@@ -3,8 +3,14 @@
 Adding a new provider:
   1. Add an entry under `providers:` in config/llm.yaml
   2. Add models under `models:` referencing that provider
-  3. Add a `case` branch below
+  3. Add a `case` branch in `build_chat_model`
 Nothing else in the codebase should know which provider a model comes from.
+
+Provider-level adapters (e.g. `_GeminiHandoffAdapter`) live in this file
+too so that quirks of a given provider are intercepted at construction
+time and every call site (direct invoke, create_react_agent,
+with_structured_output, streaming) inherits the fix automatically — no
+per-call-site patches.
 """
 from __future__ import annotations
 
@@ -68,8 +74,11 @@ def build_chat_model(
         case "google":
             from langchain_google_genai import ChatGoogleGenerativeAI
 
-            return ChatGoogleGenerativeAI(
+            from app.llm.adapters import gemini_handoff_adapter
+
+            base = ChatGoogleGenerativeAI(
                 model=spec.model, temperature=temperature, **kwargs
             )
+            return gemini_handoff_adapter(base)
         case _:
             raise ValueError(f"Unsupported provider: {spec.provider!r}")

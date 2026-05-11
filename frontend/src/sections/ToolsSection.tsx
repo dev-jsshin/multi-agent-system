@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bot,
   CircleSlash2,
   Globe,
   Layers,
+  Pencil,
   Plug,
+  Plus,
   TerminalSquare,
+  Trash2,
   Wrench,
 } from 'lucide-react'
+import { CatalogMutationError, deleteMCP } from '@/api/admin'
 import { fetchMCP } from '@/api/mcp'
+import { MCPForm } from '@/components/forms/MCPForm'
 import {
   EmptyHero,
   PageHeader,
@@ -20,25 +25,38 @@ import {
   TYPE,
 } from '@/components/section-controls'
 import { cn } from '@/lib/cn'
-import type { MCPServer, MCPTool } from '@/types'
+import { useAdminToken } from '@/state/admin-token'
+import type { CatalogSource, MCPServer, MCPTool } from '@/types'
 
 type Focus = 'all' | string
+type FormState =
+  | { open: false }
+  | { open: true; mode: 'create' }
+  | { open: true; mode: 'edit'; name: string }
 
 export function ToolsSection() {
+  const { isAdmin, token } = useAdminToken()
   const [servers, setServers] = useState<MCPServer[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [focus, setFocus] = useState<Focus>('all')
+  const [form, setForm] = useState<FormState>({ open: false })
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const c = await fetchMCP(signal)
+      setServers(c.servers)
+      setError(null)
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message)
+    }
+  }, [])
 
   useEffect(() => {
     const ac = new AbortController()
-    fetchMCP(ac.signal)
-      .then((c) => setServers(c.servers))
-      .catch((e: Error) => {
-        if (e.name !== 'AbortError') setError(e.message)
-      })
+    void refresh(ac.signal)
     return () => ac.abort()
-  }, [])
+  }, [refresh])
 
   const allTools = useMemo(() => {
     if (!servers) return [] as { tool: MCPTool; server: MCPServer }[]
@@ -76,6 +94,17 @@ export function ToolsSection() {
       <PageHeader
         title="도구"
         subtitle="MCP 서버가 노출하는 모든 도구. 어떤 서버가 살아있고, 어느 에이전트가 어떤 도구를 쓰는지 한눈에."
+        right={
+          isAdmin ? (
+            <button
+              onClick={() => setForm({ open: true, mode: 'create' })}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-brand)] px-3 py-1.5 text-[12px] font-bold text-white shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
+              새 MCP 서버
+            </button>
+          ) : undefined
+        }
       />
 
       <StatStrip
@@ -127,7 +156,37 @@ export function ToolsSection() {
           totalTools={allTools.length}
         />
         <div className="min-w-0">
-          {focused && <ServerInfoCard info={focused} />}
+          {focused && (
+            <ServerInfoCard
+              info={focused}
+              isAdmin={isAdmin}
+              onEdit={() => setForm({ open: true, mode: 'edit', name: focused.name })}
+              onDelete={async () => {
+                if (!token) return
+                if (focused.source !== 'db') {
+                  alert('내장 (YAML) MCP 서버는 API 로 삭제할 수 없습니다.')
+                  return
+                }
+                if (
+                  !confirm(
+                    `"${focused.name}" 서버를 삭제하시겠습니까? 프로세스 재시작 시점부터 비활성화됩니다.`,
+                  )
+                )
+                  return
+                try {
+                  await deleteMCP(token, focused.name)
+                  setFocus('all')
+                  await refresh()
+                } catch (e) {
+                  alert(
+                    `삭제 실패: ${
+                      e instanceof CatalogMutationError ? e.detail : String(e)
+                    }`,
+                  )
+                }
+              }}
+            />
+          )}
           <div className={cn(focused && 'mt-3')}>
             <ToolCatalog
               loading={!servers}
@@ -137,6 +196,14 @@ export function ToolsSection() {
           </div>
         </div>
       </div>
+
+      <MCPForm
+        open={form.open}
+        mode={form.open ? form.mode : 'create'}
+        editName={form.open && form.mode === 'edit' ? form.name : null}
+        onClose={() => setForm({ open: false })}
+        onSaved={() => void refresh()}
+      />
     </PageShell>
   )
 }
@@ -191,6 +258,7 @@ function ServerRail({
               count={s.tools.length}
               available={s.available}
               transport={s.transport}
+              source={s.source}
             />
           ))}
         </ul>
@@ -208,6 +276,7 @@ function ServerRailItem({
   tone,
   available,
   transport,
+  source,
 }: {
   active: boolean
   onClick: () => void
@@ -217,6 +286,7 @@ function ServerRailItem({
   tone: 'all' | 'server'
   available: boolean
   transport?: MCPServer['transport']
+  source?: CatalogSource
 }) {
   const Icon =
     tone === 'all' ? Layers : transport === 'stdio' ? TerminalSquare : Globe
@@ -255,8 +325,16 @@ function ServerRailItem({
           >
             {title}
           </div>
-          <div className="font-mono mt-0.5 truncate text-[10px] uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
-            {subtitle}
+          <div className="font-mono mt-0.5 flex items-center gap-1 truncate text-[10px] uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
+            <span>{subtitle}</span>
+            {source === 'db' && (
+              <span
+                className="rounded-sm bg-[var(--color-go)]/15 px-1 text-[9px] font-bold text-[var(--color-go)]"
+                title="사용자 정의 (DB)"
+              >
+                DB
+              </span>
+            )}
           </div>
         </div>
         <span
@@ -282,7 +360,18 @@ function transportLabel(t: MCPServer['transport']): string {
 
 /* ─────────── Server info card — the focused-server "spec sheet" ─────────── */
 
-function ServerInfoCard({ info }: { info: MCPServer }) {
+function ServerInfoCard({
+  info,
+  isAdmin,
+  onEdit,
+  onDelete,
+}: {
+  info: MCPServer
+  isAdmin: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const isDb = info.source === 'db'
   return (
     <section className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">
       <header className="flex items-start justify-between gap-3 border-b border-[var(--color-line)] px-4 py-3">
@@ -314,6 +403,18 @@ function ServerInfoCard({ info }: { info: MCPServer }) {
               >
                 {info.transport}
               </span>
+              <span
+                title={isDb ? '관리자 API 로 등록된 사용자 정의 서버' : 'YAML 로 정의된 내장 서버'}
+                className={cn(
+                  'inline-flex items-center rounded-full px-1.5 py-0.5',
+                  TYPE.badge,
+                  isDb
+                    ? 'bg-[var(--color-go)]/10 text-[var(--color-go)]'
+                    : 'bg-[var(--color-mute)] text-[var(--color-ink-faint)]',
+                )}
+              >
+                {isDb ? '사용자' : '내장'}
+              </span>
             </div>
             {info.description && (
               <p className={cn('break-keep mt-0.5 line-clamp-1', TYPE.caption)}>
@@ -322,7 +423,28 @@ function ServerInfoCard({ info }: { info: MCPServer }) {
             )}
           </div>
         </div>
-        <ConnectionPill available={info.available} />
+        <div className="flex flex-shrink-0 items-center gap-2">
+          {isAdmin && (
+            <>
+              <button
+                onClick={onEdit}
+                title={isDb ? '수정' : '내장을 DB 오버레이로 덮어쓰기'}
+                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"
+              >
+                <Pencil className="h-3 w-3 stroke-[1.75]" />
+              </button>
+              <button
+                onClick={onDelete}
+                disabled={!isDb}
+                title={isDb ? '삭제' : '내장은 삭제 불가'}
+                className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-stop)]/10 hover:text-[var(--color-stop)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-[var(--color-ink-ghost)]"
+              >
+                <Trash2 className="h-3 w-3 stroke-[1.75]" />
+              </button>
+            </>
+          )}
+          <ConnectionPill available={info.available} />
+        </div>
       </header>
 
       <dl className="grid gap-x-6 gap-y-2 px-4 py-3 text-[11.5px] sm:grid-cols-2">

@@ -26,9 +26,11 @@ multi-agent-system/
       agent_core/           에이전트 레지스트리 + 러너 (graph 모듈로 위임)
       workflow/             워크플로우 YAML 스키마 + 레지스트리
       graph/                워크플로우 상태 / 노드 / 컴파일러 (정적·동적 공용)
-      api/                  /chat (SSE) + /graph/{name} (트레이스용)
-    agents/                 에이전트 플러그인 (config.yaml + prompt.md)
-    workflows/              워크플로우 정의 (YAML DAG, leaf 에이전트 조합)
+      auth/                 관리자 토큰 게이트 (Phase 3A 임시)
+      persistence/          SQLite 모듈 — threads / runs / knowledge / catalog
+      api/                  /chat (SSE) + 카탈로그 CRUD + 트레이스
+    agents/                 에이전트 플러그인 (config.yaml + prompt.md) — built-in
+    workflows/              워크플로우 정의 (YAML DAG, leaf 에이전트 조합) — built-in
     config/
       llm.yaml              LLM 프로바이더 / 모델 카탈로그
   frontend/                 ← VSCode 등으로 이 폴더를 연다
@@ -39,6 +41,8 @@ multi-agent-system/
       api/                  /health, /chat (POST + SSE) 클라이언트
       hooks/                useAgents, useChat
       components/           Sidebar / TopBar / MessageList / Composer 등
+  examples/                 사내 에이전트를 플랫폼에 붙이는 패턴의 표본 (peer 서비스)
+    research_brief_agent/   MCP 로 wrap 된 다단계 리서치 에이전트 (독립 venv)
 ```
 
 ## Quickstart
@@ -54,6 +58,9 @@ cat > .env <<'EOF'
 GOOGLE_API_KEY=...
 # ANTHROPIC_API_KEY=...
 # OPENAI_API_KEY=...
+
+# 카탈로그 mutation API 게이트 (Phase 3A). 비어 있으면 mutation 503 반환.
+ADMIN_TOKEN=$(python -c "import secrets;print(secrets.token_urlsafe(32))")
 EOF
 
 # 개발 서버
@@ -183,6 +190,60 @@ edges:
 
 부팅 시 자동 등록되어 `/chat` 의 `agent` 파라미터로 호출 가능 (워크플로우와 에이전트는 같은 네임스페이스, 워크플로우가 우선). 트레이스 인스펙터 (오른쪽 사이드 패널) 에서 실행 중 활성 노드가 실시간으로 강조됨.
 
+## 동적 카탈로그 (관리자 API)
+
+Phase 3A 부터 에이전트 / 워크플로우 / MCP 서버를 런타임에 추가·수정·삭제할 수 있다. YAML built-in 위에 DB user catalog (`backend/var/state.db`) 가 오버레이되며, **이름 충돌 시 DB 가 우선** — 관리자가 built-in 을 코드 변경 없이 덮어쓸 수 있다. YAML built-in 자체는 API 로 삭제 불가 (코드 버전관리 대상).
+
+모든 mutating 엔드포인트는 `Authorization: Bearer $ADMIN_TOKEN` 필요. `ADMIN_TOKEN` 미설정 시 503 (closed-by-default).
+
+| Method | Path | 설명 |
+|---|---|---|
+| POST | `/agents` | DB-backed 에이전트 생성 (409 중복) |
+| PUT | `/agents/{name}` | 업서트 (built-in 이름이면 DB 오버레이 생성) |
+| DELETE | `/agents/{name}` | DB row 삭제 (built-in 은 404) |
+| GET | `/workflows` | 머지된 카탈로그 (source 표시) |
+| POST | `/workflows` | 워크플로우 생성 — 노드/엣지 구조 검증 |
+| PUT | `/workflows/{name}` | 업서트 |
+| DELETE | `/workflows/{name}` | DB row 삭제 |
+| POST | `/mcp` | MCP 서버 등록 (`requires_restart: true` 응답) |
+| PUT | `/mcp/{name}` | 업서트 |
+| DELETE | `/mcp/{name}` | DB row 삭제 |
+
+에이전트·워크플로우 mutation 은 즉시 반영 (in-process 레지스트리 + 컴파일된 그래프 캐시 invalidate). MCP mutation 은 카탈로그만 갱신하고 서브프로세스 lifecycle 은 건드리지 않으므로 다음 프로세스 재시작에서 적용 — 응답에 `requires_restart: true` 가 포함된다.
+
+```bash
+curl -X POST http://localhost:8000/agents \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "my_agent",
+    "model": "gemini-2.5-flash",
+    "prompt": "You are ...",
+    "description": "런타임 추가 예시"
+  }'
+```
+
+### Phase 3B — 관리자 UI
+
+콘솔 좌측 사이드바 하단의 방패 아이콘 → 모달에서 ADMIN_TOKEN 입력. 로그인 후 에이전트·도구 섹션에 **+ 새로 만들기 / 수정 / 삭제** 액션이 노출된다 (행 우측 + 페이지 헤더 우측). 토큰은 브라우저 localStorage 에만 저장되며 다른 탭과도 동기화된다.
+
+각 행은 `내장` (YAML 정의) / `사용자` (DB 정의) 배지로 출처를 구분한다. 내장 항목은 삭제 불가지만, 같은 이름으로 새 사용자 정의 항목을 만들면 DB 가 우선 적용되어 동작이 덮어써진다 — 코드 변경 없이 built-in 을 패치하는 경로.
+
+워크플로우 편집은 Phase 3C 비주얼 편집기에서 다룰 예정이라 3B 의 폼 모달에는 포함되지 않는다. 그 전까지는 위 표의 `/workflows` API 를 직접 호출.
+
+> Phase 4 에서 ADMIN_TOKEN 게이트는 실제 사용자 인증 + RBAC 으로 대체된다. 외부 사용자에게 배포할 때까지의 임시 안전장치다.
+
+## 사내 에이전트 붙이기 (External agents)
+
+사내에서 이미 개발된 에이전트 (Python LangChain / LangGraph / CrewAI / 자체 framework / 다른 언어) 를 이 플랫폼에 붙이는 권장 패턴은 **MCP 서버로 self-wrap → 플랫폼은 MCP 도구로 소비** 입니다. 이 레포의 `examples/research_brief_agent/` 가 그 표본 — 자기 디렉토리에서 자기 venv 로 독립 실행되고, 한 개의 MCP 도구를 노출합니다. 자세한 단계는 [examples/research_brief_agent/README.md](examples/research_brief_agent/README.md) 참고.
+
+| 장점 | 한계 |
+|---|---|
+| 언어·프레임워크 무관 | tool 호출이 request/response — 중간 토큰 스트리밍 X |
+| 사내 코드와 플랫폼 deps 격리 | trace inspector 에 노드 1개로만 보임 (블랙박스) |
+| 독립 배포 (사내 에이전트 배포가 플랫폼 재배포와 분리) | 응답까지 10~30 초 걸리는 에이전트는 spinner UX |
+| 기존 Phase 3A/3B MCP 등록 흐름 그대로 재사용 | 토큰 스트리밍 / 사내 reasoning 노출 필요시 별도 SSE protocol 필요 |
+
 ## LLM 프로바이더 추가하기
 
 1. `backend/config/llm.yaml` 의 `providers:` / `models:` 에 항목 추가
@@ -207,7 +268,11 @@ edges:
 |---|---|---|
 | **MCP 통합** | ✅ v1 | filesystem MCP 서버 연동, 에이전트별 화이트리스트, 도구 호출/응답 SSE 이벤트, 프런트 inline 카드 렌더 |
 | **영속 저장** | ✅ v1 | `AsyncSqliteSaver` 체크포인터 + `threads` 메타데이터 테이블, 사이드바 "최근 대화" 클릭 시 리플레이, 삭제 지원 (검색은 후속) |
-| 관측성 | ⏳ | 토큰/비용/지연 per-turn, OpenTelemetry → Langfuse/Phoenix |
-| 인증/멀티유저 | ⏳ | SSO, 워크스페이스, RBAC (이때 Spring Boot BFF 도입 검토) |
+| **관측성** | ✅ v1 | per-turn `runs` 테이블 + 이벤트 타임라인, 분석 대시보드 |
+| **지식 베이스** | ✅ v1 | SQLite 벡터 스토어 + 자동 `search_<kb>` 도구 |
+| **동적 카탈로그** | ✅ Phase 3A | YAML+DB 오버레이, ADMIN_TOKEN 게이트, 에이전트·워크플로우·MCP CRUD |
+| **관리자 UI** | ✅ Phase 3B | 사이드바 토큰 로그인, 에이전트·MCP 폼 모달, 출처 배지, 행 단위 수정·삭제 |
+| 비주얼 워크플로우 편집기 | ⏳ Phase 3C | 드래그&드롭 노드/엣지 편집 |
+| 인증/멀티유저 | ⏳ Phase 4 | SSO, 워크스페이스, RBAC — ADMIN_TOKEN 임시 게이트 대체 |
 | UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
 | 워크플로우 라이브러리 | ⏳ | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

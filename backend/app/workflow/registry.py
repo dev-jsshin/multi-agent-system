@@ -50,6 +50,7 @@ def _row_to_workflow(row: dict) -> WorkflowDef:
             "description": row.get("description"),
             "nodes": row.get("nodes") or [],
             "edges": row.get("edges") or [],
+            "source": "db",
         }
     )
 

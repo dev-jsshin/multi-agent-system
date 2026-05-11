@@ -1,7 +1,19 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bot, ChevronRight, Lock, Plug, Sparkles, Users } from 'lucide-react'
+import {
+  Bot,
+  ChevronRight,
+  Lock,
+  Pencil,
+  Plug,
+  Plus,
+  Sparkles,
+  Trash2,
+  Users,
+} from 'lucide-react'
+import { CatalogMutationError, deleteAgent } from '@/api/admin'
 import { Avatar } from '@/components/Avatar'
+import { AgentForm } from '@/components/forms/AgentForm'
 import {
   EmptyHero,
   FilterTabs,
@@ -15,12 +27,15 @@ import {
 import { useAgents } from '@/hooks/useAgents'
 import { singleAgents } from '@/lib/catalog'
 import { cn } from '@/lib/cn'
+import { useAdminToken } from '@/state/admin-token'
 import type { AgentInfo } from '@/types'
 
 type Filter = 'all' | 'public' | 'delegated'
+type FormState = { open: false } | { open: true; mode: 'create' } | { open: true; mode: 'edit'; name: string }
 
 export function AgentsSection() {
-  const { health } = useAgents()
+  const { health, refresh } = useAgents()
+  const { isAdmin } = useAdminToken()
   const all = useMemo(() => singleAgents(health), [health])
   const delegatedSet = useMemo(() => {
     const s = new Set<string>()
@@ -30,6 +45,7 @@ export function AgentsSection() {
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [form, setForm] = useState<FormState>({ open: false })
 
   const filtered = useMemo(() => {
     return all.filter((a) => {
@@ -52,12 +68,7 @@ export function AgentsSection() {
     const delegated = all.filter((a) => delegatedSet.has(a.name)).length
     const withTools = all.filter((a) => (a.mcp_servers ?? []).length > 0).length
     const direct = all.length - delegated
-    return {
-      total: all.length,
-      direct,
-      delegated,
-      withTools,
-    }
+    return { total: all.length, direct, delegated, withTools }
   }, [all, delegatedSet])
 
   return (
@@ -65,6 +76,17 @@ export function AgentsSection() {
       <PageHeader
         title="에이전트"
         subtitle="이 플랫폼에 등록된 단일 LLM 에이전트. 행을 클릭해 모델·프롬프트·도구·실행 이력을 확인하세요."
+        right={
+          isAdmin ? (
+            <button
+              onClick={() => setForm({ open: true, mode: 'create' })}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-brand)] px-3 py-1.5 text-[12px] font-bold text-white shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
+              새 에이전트
+            </button>
+          ) : undefined
+        }
       />
 
       <StatStrip
@@ -105,48 +127,82 @@ export function AgentsSection() {
         ) : (
           <ul className="overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">
             {filtered.map((a) => (
-              <AgentRow key={a.name} info={a} delegated={delegatedSet.has(a.name)} />
+              <AgentRow
+                key={a.name}
+                info={a}
+                delegated={delegatedSet.has(a.name)}
+                isAdmin={isAdmin}
+                onEdit={() => setForm({ open: true, mode: 'edit', name: a.name })}
+                onDeleted={refresh}
+              />
             ))}
           </ul>
         )}
       </div>
+
+      <AgentForm
+        open={form.open}
+        mode={form.open ? form.mode : 'create'}
+        editName={form.open && form.mode === 'edit' ? form.name : null}
+        health={health}
+        onClose={() => setForm({ open: false })}
+        onSaved={refresh}
+      />
     </PageShell>
   )
 }
 
-function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) {
+function AgentRow({
+  info,
+  delegated,
+  isAdmin,
+  onEdit,
+  onDeleted,
+}: {
+  info: AgentInfo
+  delegated: boolean
+  isAdmin: boolean
+  onEdit: () => void
+  onDeleted: () => void
+}) {
   const tools = info.mcp_servers ?? []
   const hasTools = tools.length > 0
+  const isDb = info.source === 'db'
 
   return (
     <li className="group border-t border-[var(--color-line)] first:border-t-0">
-      <Link
-        to={`/agents/${encodeURIComponent(info.name)}`}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 transition-colors hover:bg-[var(--color-mute)]/60"
-      >
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 transition-colors hover:bg-[var(--color-mute)]/60">
         {/* Identity */}
-        <Avatar name={info.name} role="agent" size="md" />
+        <Link
+          to={`/agents/${encodeURIComponent(info.name)}`}
+          className="contents"
+          aria-label={`${info.name} 상세`}
+        >
+          <Avatar name={info.name} role="agent" size="md" />
 
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
-            <span className={cn('truncate', TYPE.metaValue)}>단일 에이전트</span>
-            {delegated ? (
-              <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
-                위임 전용
-              </Pill>
-            ) : (
-              <Pill tone="brand" icon={<Sparkles className="h-2.5 w-2.5 stroke-[2]" />}>
-                직접 호출
-              </Pill>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
+              <SourceBadge source={info.source} />
+              {delegated ? (
+                <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
+                  위임 전용
+                </Pill>
+              ) : (
+                <Pill tone="brand" icon={<Sparkles className="h-2.5 w-2.5 stroke-[2]" />}>
+                  직접 호출
+                </Pill>
+              )}
+            </div>
+            {info.description && (
+              <p className={cn('break-keep mt-1 line-clamp-1', TYPE.rowDesc)}>
+                {info.description}
+              </p>
             )}
           </div>
-          {info.description && (
-            <p className={cn('break-keep mt-1 line-clamp-1', TYPE.rowDesc)}>{info.description}</p>
-          )}
-        </div>
+        </Link>
 
-        {/* Capabilities trail (right-aligned, mono — reads as "specs") */}
+        {/* Capabilities trail + (admin) edit/delete */}
         <div className="flex flex-shrink-0 items-center gap-2">
           <Capability
             icon={<Plug className="h-3 w-3 stroke-[1.75]" />}
@@ -160,10 +216,105 @@ function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) 
             value={info.delegates_to?.length ?? 0}
             on={(info.delegates_to?.length ?? 0) > 0}
           />
-          <ChevronRight className="ml-1 h-3.5 w-3.5 stroke-[1.75] text-[var(--color-ink-ghost)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-ink)]" />
+          {isAdmin && (
+            <RowAdminActions
+              name={info.name}
+              isDb={isDb}
+              onEdit={onEdit}
+              onDeleted={onDeleted}
+            />
+          )}
+          <Link
+            to={`/agents/${encodeURIComponent(info.name)}`}
+            className="ml-1 grid h-6 w-6 place-items-center text-[var(--color-ink-ghost)] transition-colors hover:text-[var(--color-brand-ink)]"
+            aria-label="상세 열기"
+            title="상세"
+          >
+            <ChevronRight className="h-3.5 w-3.5 stroke-[1.75] transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </div>
-      </Link>
+      </div>
     </li>
+  )
+}
+
+function RowAdminActions({
+  name,
+  isDb,
+  onEdit,
+  onDeleted,
+}: {
+  name: string
+  isDb: boolean
+  onEdit: () => void
+  onDeleted: () => void
+}) {
+  const { token } = useAdminToken()
+  const [busy, setBusy] = useState(false)
+
+  const onDelete = async () => {
+    if (!token) return
+    if (!isDb) {
+      alert('내장 (YAML) 에이전트는 API 로 삭제할 수 없습니다. 같은 이름으로 DB 오버레이를 만들어 동작을 덮어쓸 수 있습니다.')
+      return
+    }
+    if (!confirm(`"${name}" 에이전트를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.`)) return
+    setBusy(true)
+    try {
+      await deleteAgent(token, name)
+      onDeleted()
+    } catch (e) {
+      alert(`삭제 실패: ${e instanceof CatalogMutationError ? e.detail : String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <span className="ml-1 flex items-center gap-0.5">
+      <button
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          onEdit()
+        }}
+        title={isDb ? '수정' : '내장을 DB 오버레이로 덮어쓰기'}
+        className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"
+      >
+        <Pencil className="h-3 w-3 stroke-[1.75]" />
+      </button>
+      <button
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          void onDelete()
+        }}
+        disabled={busy || !isDb}
+        title={isDb ? '삭제' : '내장은 삭제 불가'}
+        className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-faint)] transition-colors hover:bg-[var(--color-stop)]/10 hover:text-[var(--color-stop)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-[var(--color-ink-ghost)]"
+      >
+        <Trash2 className="h-3 w-3 stroke-[1.75]" />
+      </button>
+    </span>
+  )
+}
+
+function SourceBadge({ source }: { source: AgentInfo['source'] }) {
+  if (!source) return null
+  const isDb = source === 'db'
+  return (
+    <span
+      title={isDb ? '관리자 API 로 등록된 사용자 정의 에이전트' : 'YAML 로 정의된 내장 에이전트'}
+      className={cn(
+        'inline-flex flex-shrink-0 items-center rounded-full px-1.5 py-0.5',
+        TYPE.badge,
+        isDb
+          ? 'bg-[var(--color-go)]/10 text-[var(--color-go)]'
+          : 'bg-[var(--color-mute)] text-[var(--color-ink-faint)]',
+      )}
+    >
+      {isDb ? '사용자' : '내장'}
+    </span>
   )
 }
 
@@ -225,4 +376,3 @@ function Pill({
     </span>
   )
 }
-

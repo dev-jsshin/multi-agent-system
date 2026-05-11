@@ -36,12 +36,20 @@ from app.llm.factory import build_chat_model
 from app.mcp import tools_for as mcp_tools_for
 
 
-def agent_node(definition: AgentDefinition) -> CompiledStateGraph:
+def agent_node(
+    definition: AgentDefinition,
+) -> CompiledStateGraph | Callable[[WorkflowState], Any]:
     """Leaf agent — handles a request directly.
 
-    Tools come from MCP servers declared in the agent's config under
-    `mcp_servers`. If no servers are declared, the agent is tool-less
-    and simply replies with the model.
+    With tools (MCP servers / knowledge bases) the agent is built as a
+    LangGraph ReAct subgraph (`create_react_agent`). Without tools it
+    falls back to a single direct model call, bypassing the ReAct loop
+    entirely. Reason: gemini models in particular tend to emit empty
+    responses when re-invoked through `create_react_agent` with no
+    tools (the orchestrator routes back to the worker, the subgraph
+    re-enters with the same conversation, gemini decides "already
+    answered" and returns 0 tokens — orchestrator gets stuck looping
+    until max_iterations).
     """
     cfg = definition.config
     llm = build_chat_model(cfg.model, temperature=cfg.temperature)
@@ -50,12 +58,40 @@ def agent_node(definition: AgentDefinition) -> CompiledStateGraph:
         tools.extend(mcp_tools_for(cfg.mcp_servers))
     if cfg.knowledge:
         tools.extend(knowledge_tools_for(cfg.knowledge))
+
+    if not tools:
+        return _direct_call_node(definition, llm)
+
     return create_react_agent(
         llm,
         tools=tools,
         prompt=definition.prompt_text,
         name=cfg.name,
     )
+
+
+def _direct_call_node(
+    definition: AgentDefinition, llm: Any
+) -> Callable[[WorkflowState], Any]:
+    """Tool-less agent — one shot through the model, return AIMessage.
+
+    Provider-specific quirks (e.g. Gemini's strict turn-taking contract
+    that breaks multi-agent handoff) live in `app/llm/adapters.py`, not
+    here — this function just talks to whatever BaseChatModel the
+    factory hands us.
+    """
+    cfg = definition.config
+    system = SystemMessage(content=definition.prompt_text)
+
+    async def call(state: WorkflowState) -> dict[str, Any]:
+        response = await llm.ainvoke([system, *state["messages"]])
+        try:
+            response.name = cfg.name
+        except Exception:  # noqa: BLE001
+            pass
+        return {"messages": [response]}
+
+    return call
 
 
 def supervisor_node(

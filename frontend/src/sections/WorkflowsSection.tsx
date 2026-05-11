@@ -15,7 +15,7 @@ import { useAgents } from '@/hooks/useAgents'
 import { buildOrchestrations, type OrchestrationItem } from '@/lib/catalog'
 import { cn } from '@/lib/cn'
 
-type Filter = 'all' | 'simple' | 'complex'
+type Filter = 'all' | 'serial' | 'routing'
 
 export function WorkflowsSection() {
   const { health } = useAgents()
@@ -25,9 +25,9 @@ export function WorkflowsSection() {
 
   const filtered = useMemo(() => {
     return all.filter((it) => {
-      const isComplex = isBranching(it) || it.nodes.length >= 4
-      if (filter === 'simple' && isComplex) return false
-      if (filter === 'complex' && !isComplex) return false
+      const routing = isBranching(it)
+      if (filter === 'serial' && routing) return false
+      if (filter === 'routing' && !routing) return false
       if (query) {
         const q = query.toLowerCase()
         if (
@@ -41,31 +41,29 @@ export function WorkflowsSection() {
   }, [all, filter, query])
 
   const counts = useMemo(() => {
-    let simple = 0
-    let complex = 0
+    let serial = 0
     let routing = 0
     let totalNodes = 0
     for (const it of all) {
       totalNodes += it.nodes.length
       if (isBranching(it)) routing++
-      if (isBranching(it) || it.nodes.length >= 4) complex++
-      else simple++
+      else serial++
     }
-    return { all: all.length, simple, complex, routing, totalNodes }
+    return { all: all.length, serial, routing, totalNodes }
   }, [all])
 
   return (
     <PageShell>
       <PageHeader
         title="워크플로우"
-        subtitle="여러 에이전트를 직렬·분기로 묶어 한 번에 실행하는 단위. 행을 클릭해 상세 토폴로지·실행 이력·단발 실행 패널을 확인하세요."
+        subtitle="여러 에이전트를 직렬 파이프라인 또는 LLM 라우팅으로 묶어 한 번에 실행하는 단위. 행을 클릭해 상세 토폴로지·실행 이력·단발 실행 패널을 확인하세요."
       />
 
       <StatStrip
         items={[
           { label: '워크플로우', value: counts.all, accent: 'brand' },
-          { label: '단순 직렬', value: counts.simple, hint: '≤3 노드' },
-          { label: '분기·라우팅', value: counts.complex, hint: '4+ 또는 LLM 라우터', accent: 'go' },
+          { label: '직렬', value: counts.serial, hint: 'YAML 파이프라인' },
+          { label: '라우팅', value: counts.routing, hint: 'LLM이 다음 노드 결정', accent: 'go' },
           { label: '연결된 노드', value: counts.totalNodes, hint: '에이전트 합' },
         ]}
       />
@@ -77,8 +75,8 @@ export function WorkflowsSection() {
           onChange={setFilter}
           options={[
             { value: 'all', label: '전체', count: counts.all },
-            { value: 'simple', label: '단순', count: counts.simple },
-            { value: 'complex', label: '분기', count: counts.complex },
+            { value: 'serial', label: '직렬', count: counts.serial },
+            { value: 'routing', label: '라우팅', count: counts.routing },
           ]}
         />
         <span className="ml-auto hidden text-[11.5px] text-[var(--color-ink-faint)] sm:inline">
@@ -145,6 +143,17 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
               <KindBadge kind={info.kind} />
+              {info.source === 'db' && (
+                <span
+                  title="관리자 API 로 등록된 사용자 정의 워크플로우"
+                  className={cn(
+                    'inline-flex items-center rounded-full bg-[var(--color-go)]/10 px-1.5 py-0.5 text-[var(--color-go)]',
+                    TYPE.badge,
+                  )}
+                >
+                  사용자
+                </span>
+              )}
             </div>
             {info.description && (
               <p className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}>
@@ -163,9 +172,7 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
         <div className="hidden flex-shrink-0 items-center gap-2 sm:flex">
           <span className="font-mono tabular-nums text-[11px] text-[var(--color-ink-faint)]">
             {info.nodes.length}
-            <span className="ml-0.5 text-[10px] uppercase tracking-[0.06em]">
-              {branching ? '분기' : '노드'}
-            </span>
+            <span className="ml-0.5 text-[10px] uppercase tracking-[0.06em]">노드</span>
           </span>
           <ChevronRight className="h-3.5 w-3.5 stroke-[1.75] text-[var(--color-ink-ghost)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-ink)]" />
         </div>
@@ -175,16 +182,14 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
 }
 
 function KindBadge({ kind }: { kind: OrchestrationItem['kind'] }) {
-  const map = {
-    workflow: { label: '직렬', tone: 'mute' as const },
-    supervisor: { label: '슈퍼바이저', tone: 'brand' as const },
-    orchestrator: { label: '오케스트레이터', tone: 'brand' as const },
-  }
-  const c = map[kind]
-  const cls =
-    c.tone === 'brand'
-      ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
-      : 'border border-[var(--color-line)] bg-[var(--color-canvas)] text-[var(--color-ink-faint)]'
+  // Operator-facing taxonomy: 직렬 (deterministic YAML pipeline) vs
+  // 라우팅 (LLM-routed, supervisor/orchestrator collapsed). The
+  // one-shot vs iterative distinction is implementation detail and
+  // belongs in the detail page, not the directory list.
+  const isRouting = kind === 'supervisor' || kind === 'orchestrator'
+  const cls = isRouting
+    ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
+    : 'border border-[var(--color-line)] bg-[var(--color-canvas)] text-[var(--color-ink-faint)]'
   return (
     <span
       className={cn(
@@ -193,7 +198,7 @@ function KindBadge({ kind }: { kind: OrchestrationItem['kind'] }) {
         cls,
       )}
     >
-      {c.label}
+      {isRouting ? '라우팅' : '직렬'}
     </span>
   )
 }

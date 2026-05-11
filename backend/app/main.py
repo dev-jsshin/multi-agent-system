@@ -84,6 +84,7 @@ def health() -> dict[str, object]:
                 "description": d.config.description,
                 "delegates_to": d.config.delegates_to,
                 "mcp_servers": d.config.mcp_servers,
+                "source": d.source,
             }
             for d in load_agents().values()
         ],
@@ -95,6 +96,7 @@ def health() -> dict[str, object]:
                     {"id": n.id, "agent": n.agent, "label": n.label or n.id}
                     for n in wf.nodes
                 ],
+                "source": wf.source,
             }
             for wf in load_workflows().values()
         ],

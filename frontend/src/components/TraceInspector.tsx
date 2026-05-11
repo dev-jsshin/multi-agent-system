@@ -769,13 +769,14 @@ function KindGlyph({
 }
 
 function kindLabel(kind: GraphRunnableKind | undefined): string {
+  // Operator-facing taxonomy — supervisor/orchestrator collapsed into
+  // 라우팅 워크플로우; one-shot vs iterative is implementation detail.
   switch (kind) {
     case 'workflow':
-      return '워크플로우'
+      return '직렬 워크플로우'
     case 'orchestrator':
-      return '오케스트레이터'
     case 'supervisor':
-      return '슈퍼바이저'
+      return '라우팅 워크플로우'
     case 'agent':
       return '단일 에이전트'
     default:

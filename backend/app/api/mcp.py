@@ -63,6 +63,10 @@ async def list_mcp() -> dict:
         for server in definition.config.mcp_servers:
             consumers.setdefault(server, []).append(agent_name)
 
+    # Provenance lookup — DB rows by name, so the merged catalog can be
+    # tagged source: 'db' vs 'yaml' for the admin UI.
+    db_names = {row["name"] for row in await list_custom_mcp_servers()}
+
     servers: list[dict] = []
     for name, cfg in catalog.servers.items():
         tools = _tools_by_server.get(name, [])
@@ -87,6 +91,7 @@ async def list_mcp() -> dict:
                     for t in tools
                 ],
                 "consumers": consumers.get(name, []),
+                "source": "db" if name in db_names else "yaml",
             }
         )
 

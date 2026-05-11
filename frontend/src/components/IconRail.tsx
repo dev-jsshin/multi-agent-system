@@ -1,5 +1,6 @@
 import { Activity, BarChart3, Bot, Database, Home, MessagesSquare, Wrench, Workflow } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
+import { AdminGate } from '@/components/AdminGate'
 import { cn } from '@/lib/cn'
 
 interface Section {
@@ -72,6 +73,9 @@ export function IconRail() {
           </li>
         ))}
       </ul>
+      <div className="mt-auto">
+        <AdminGate />
+      </div>
     </nav>
   )
 }
