@@ -1,20 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Background,
-  BackgroundVariant,
-  Handle,
-  Position,
-  ReactFlow,
-  ReactFlowProvider,
-  useReactFlow,
-  type Edge,
-  type Node as RFNode,
-  type NodeProps,
-} from '@xyflow/react'
-import dagre from '@dagrejs/dagre'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
-  ChevronRight,
   CircleDot,
   Code2,
   Compass,
@@ -47,45 +33,17 @@ interface TraceInspectorProps {
 }
 
 type RunStatus = 'idle' | 'running' | 'done' | 'errored'
-type NodeStatus = 'idle' | 'active' | 'complete' | 'final'
-
-interface NodeData extends Record<string, unknown> {
-  label: string
-  kind: 'agent' | 'supervisor' | 'orchestrator' | 'sentinel'
-  agent?: string
-  description?: string | null
-  sentinel?: 'start' | 'end'
-  status: NodeStatus
-  endBurst?: boolean
-}
-
-const NODE_W = 200
-const NODE_H_AGENT = 60
-const NODE_H_SENTINEL = 32
 
 /* ─────────────────────────────────────────────────────────────────
-   Trace inspector — humanized topology viewer.
+   Trace inspector — execution timeline.
 
-   Visual posture:
-   • Soft rounded-2xl pill nodes on a calm canvas
-   • Single inline glyph + name (no boxed icon chip)
-   • Active node carries a persistent "● 실행 중 · {agent}" marker that
-     hovers above so the operator's eye lands on it instantly
-   • Edges are bezier with animated travelling dashes into the active
-     target, drop-shadow glow on the live segment, dashed translucent
-     back-edges for orchestrator loops
-   • End sentinel is a low-key pill that bursts into a brand chip when
-     a run completes
+   Shows ONLY the hops that actually fired, growing top-to-bottom as
+   the orchestrator routes to more workers. Each orchestrator re-route
+   adds a new card; the same node visited twice appears twice. Idle
+   state is a calm placeholder — we don't surface the static topology
+   because it adds noise that doesn't reflect what's happening.
    ───────────────────────────────────────────────────────────────── */
-export function TraceInspector(props: TraceInspectorProps) {
-  return (
-    <ReactFlowProvider>
-      <InspectorBody {...props} />
-    </ReactFlowProvider>
-  )
-}
-
-function InspectorBody({
+export function TraceInspector({
   runnable,
   activeNode,
   busy,
@@ -97,7 +55,6 @@ function InspectorBody({
   const [history, setHistory] = useState<string[]>([])
   const [endBurst, setEndBurst] = useState(false)
   const prevBusyRef = useRef(busy)
-  const rf = useReactFlow()
 
   useEffect(() => {
     if (!runnable) {
@@ -133,17 +90,6 @@ function InspectorBody({
     prevBusyRef.current = busy
   }, [busy, history.length])
 
-  const { nodes, edges } = useMemo(() => {
-    if (!graph) return { nodes: [], edges: [] }
-    return buildFlow({ graph, activeNode, history, busy, endBurst })
-  }, [graph, activeNode, history, busy, endBurst])
-
-  useEffect(() => {
-    if (!nodes.length) return
-    const t = window.setTimeout(() => rf.fitView({ padding: 0.22, duration: 380 }), 80)
-    return () => window.clearTimeout(t)
-  }, [nodes, rf])
-
   const runStatus: RunStatus = error
     ? 'errored'
     : busy
@@ -161,39 +107,25 @@ function InspectorBody({
     <aside className={containerClass} aria-label="트레이스 인스펙터">
       <PanelHeader graph={graph} status={runStatus} onClose={onClose} />
       {graph && !error && <MetaStrip graph={graph} history={history} status={runStatus} />}
-      {graph && history.length > 0 && (
-        <PathBreadcrumb history={history} activeNode={activeNode} />
-      )}
 
       <div className="relative flex-1 overflow-hidden">
         {error ? (
           <ErrorState message={error} />
         ) : !graph ? (
           <LoadingState />
+        ) : history.length === 0 ? (
+          <IdleState graph={graph} />
         ) : (
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            fitView
-            fitViewOptions={{ padding: 0.22 }}
-            proOptions={{ hideAttribution: true }}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            zoomOnDoubleClick={false}
-            panOnScroll
-            minZoom={0.45}
-            maxZoom={1.6}
-            defaultEdgeOptions={{ type: 'bezier', animated: false }}
-          >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={18}
-              size={1}
-              color="rgba(154, 161, 172, 0.28)"
-            />
-          </ReactFlow>
+          // Running / done — show only what actually executed, growing
+          // downward as new hops happen. Each orchestrator re-route adds
+          // a new card; same node visited twice appears twice.
+          <ExecutionFlow
+            graph={graph}
+            history={history}
+            activeNode={activeNode}
+            busy={busy}
+            endBurst={endBurst}
+          />
         )}
       </div>
 
@@ -348,55 +280,193 @@ function PanelFooter({
   )
 }
 
-function PathBreadcrumb({
+/* ────────────── Execution flow (running / done view) ──────────────
+   Vertical timeline of hops actually visited. Grows downward as the
+   orchestrator routes to more workers. Idle state uses TopologyPreview
+   (the static dagre view) instead.
+*/
+
+function ExecutionFlow({
+  graph,
   history,
   activeNode,
+  busy,
+  endBurst,
 }: {
+  graph: GraphInfo
   history: string[]
   activeNode: string | null
+  busy: boolean
+  endBurst: boolean
 }) {
+  // Index node metadata for fast lookup by id.
+  const nodeById = useMemo(() => {
+    const m = new Map<string, GraphInfo['nodes'][number]>()
+    for (const n of graph.nodes) m.set(n.id, n)
+    return m
+  }, [graph])
+
+  // Auto-scroll to keep the latest hop in view as the run progresses.
+  const tailRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    tailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [history.length, busy])
+
+  const ended = !busy && history.length > 0
+
   return (
-    <div className="border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-2">
-      <div className="mb-1 flex items-center gap-1.5">
-        <Sparkles className="h-2.5 w-2.5 stroke-[2] text-[var(--color-brand)]" />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--color-ink-faint)]">
-          실행 경로
-        </span>
-      </div>
-      <div className="scrollbar-thin -mx-1 flex items-center gap-1 overflow-x-auto px-1">
+    <div className="scrollbar-thin h-full overflow-y-auto bg-[var(--color-canvas)] px-4 py-4">
+      <ol className="flex flex-col gap-0">
         {history.map((id, i) => {
-          const current = i === history.length - 1 && id === activeNode
+          const isLast = i === history.length - 1
+          const meta = nodeById.get(id)
+          const status: 'active' | 'done' = isLast && busy && id === activeNode ? 'active' : 'done'
           return (
-            <Fragment key={`${id}-${i}`}>
-              {i > 0 && (
-                <ChevronRight className="h-2.5 w-2.5 flex-shrink-0 stroke-[2] text-[var(--color-ink-ghost)]" />
-              )}
-              <span
-                className={cn(
-                  'font-mono whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors',
-                  current
-                    ? 'bg-[var(--color-brand)] text-white shadow-brand-glow'
-                    : 'bg-[var(--color-mute)] text-[var(--color-ink-soft)]',
-                )}
-              >
-                {id}
-              </span>
-            </Fragment>
+            <li key={`${id}-${i}`} className="flex flex-col">
+              <HopCard
+                index={i + 1}
+                nodeId={id}
+                kind={meta?.kind ?? 'agent'}
+                description={meta?.description ?? null}
+                status={status}
+              />
+              {(i < history.length - 1 || busy) && <Connector />}
+            </li>
           )
         })}
-      </div>
+        {ended && (
+          <li>
+            <EndPill burst={endBurst} />
+          </li>
+        )}
+      </ol>
+      <div ref={tailRef} />
     </div>
   )
 }
 
-/* ────────────── React Flow node types ────────────── */
-
-const NODE_TYPES = {
-  pill: PillNode,
-  sentinel: SentinelNode,
+function HopCard({
+  index,
+  nodeId,
+  kind,
+  description,
+  status,
+}: {
+  index: number
+  nodeId: string
+  kind: GraphInfo['nodes'][number]['kind']
+  description: string | null
+  status: 'active' | 'done'
+}) {
+  const Icon = iconForAgent(nodeId, kind)
+  const isActive = status === 'active'
+  return (
+    <div
+      className={cn(
+        'fade-up relative flex items-start gap-3 rounded-xl border bg-[var(--color-surface)] px-3 py-2.5 transition-all',
+        isActive
+          ? 'border-[var(--color-brand)] shadow-brand-glow'
+          : 'border-[var(--color-line)] shadow-card',
+      )}
+    >
+      <span className="font-mono w-6 flex-shrink-0 pt-0.5 text-right text-[10.5px] font-bold tabular-nums text-[var(--color-ink-faint)]">
+        {String(index).padStart(2, '0')}
+      </span>
+      <Icon
+        className={cn(
+          'mt-0.5 h-4 w-4 flex-shrink-0 stroke-[1.75]',
+          isActive ? 'text-[var(--color-brand)]' : 'text-[var(--color-ink-faint)]',
+        )}
+      />
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'truncate text-[13px] font-bold tracking-tight leading-tight',
+            isActive ? 'text-[var(--color-brand-deep)]' : 'text-[var(--color-ink)]',
+          )}
+        >
+          {nodeId}
+        </div>
+        {description && (
+          <div className="break-keep mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--color-ink-faint)]">
+            {description}
+          </div>
+        )}
+      </div>
+      <HopStatusMark status={status} />
+    </div>
+  )
 }
 
-function iconForAgent(agent: string | undefined, kind: NodeData['kind']): LucideIcon {
+function HopStatusMark({ status }: { status: 'active' | 'done' }) {
+  if (status === 'active') {
+    return (
+      <span className="relative mt-1 flex h-2 w-2 flex-shrink-0 items-center justify-center">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-brand)] opacity-60" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-brand)]" />
+      </span>
+    )
+  }
+  return (
+    <span className="mt-0.5 grid h-4 w-4 flex-shrink-0 place-items-center rounded-full bg-[var(--color-brand)] text-white">
+      <Check className="h-2.5 w-2.5 stroke-[3]" aria-label="완료" />
+    </span>
+  )
+}
+
+function Connector() {
+  return (
+    <div className="ml-[42px] flex h-3 items-center">
+      <span className="block h-full w-px bg-[var(--color-line-strong)]" />
+    </div>
+  )
+}
+
+function EndPill({ burst }: { burst: boolean }) {
+  return (
+    <div className="mt-2 flex justify-center">
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full border border-[var(--color-brand)] bg-[var(--color-brand)] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white shadow-brand-glow',
+          burst && 'end-burst',
+        )}
+      >
+        <Check className="h-2.5 w-2.5 stroke-[3]" />
+        END
+      </span>
+    </div>
+  )
+}
+
+/* ────────────── Idle state (no execution yet) ──────────────
+   Calm placeholder — the operator hasn't kicked off a turn so there's
+   nothing to show on the timeline. We still surface the agent kind +
+   leaf agent count so the panel feels intentional rather than blank.
+*/
+
+function IdleState({ graph }: { graph: GraphInfo }) {
+  const leafCount = graph.nodes.filter((n) => n.kind !== 'sentinel').length
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <div className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--color-mute)] text-[var(--color-ink-ghost)]">
+        <Sparkles className="h-4 w-4 stroke-[1.5]" />
+      </div>
+      <p className="break-keep max-w-[220px] text-[12px] font-semibold text-[var(--color-ink-soft)]">
+        메시지를 보내면 실행 흐름이 여기에 한 단계씩 표시됩니다.
+      </p>
+      <p className="break-keep text-[10.5px] text-[var(--color-ink-faint)]">
+        <span className="font-mono tabular-nums">{leafCount}</span>개 노드 대기 중
+      </p>
+    </div>
+  )
+}
+
+/* ────────────── icon mapping ────────────── */
+
+function iconForAgent(
+  agent: string | undefined,
+  kind: GraphInfo['nodes'][number]['kind'],
+): LucideIcon {
   if (kind === 'supervisor' || kind === 'orchestrator') return GitBranch
   const a = (agent ?? '').toLowerCase()
   if (a.includes('research')) return Search
@@ -404,158 +474,6 @@ function iconForAgent(agent: string | undefined, kind: NodeData['kind']): Lucide
   if (a.includes('cod') || a.includes('dev')) return Code2
   if (a.includes('chat') || a.includes('assist')) return Compass
   return Layers
-}
-
-function PillNode({ data }: NodeProps<RFNode<NodeData>>) {
-  const isActive = data.status === 'active'
-  const isComplete = data.status === 'complete'
-  const Icon = iconForAgent(data.agent, data.kind)
-
-  return (
-    <div className={cn('group/node relative', isActive && 'node-pop')}>
-      <Handle type="target" position={Position.Top} isConnectable={false} />
-
-      {/* Floating "실행 중" marker — always visible above the active node */}
-      {isActive && (
-        <div
-          aria-hidden="true"
-          className="active-marker pointer-events-none absolute left-1/2 -top-7 z-30 -translate-x-1/2 whitespace-nowrap"
-        >
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-brand)] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-white shadow-brand-glow">
-            <span className="relative flex h-1.5 w-1.5 items-center justify-center">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70 opacity-70" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
-            </span>
-            실행 중
-          </span>
-        </div>
-      )}
-
-      {/* Halo behind the active card */}
-      {isActive && (
-        <div
-          aria-hidden="true"
-          className="node-halo pointer-events-none absolute -inset-2 rounded-[20px] bg-[var(--color-brand-soft)]"
-        />
-      )}
-
-      <div
-        className={cn(
-          'relative flex w-[200px] items-center gap-2.5 rounded-2xl border bg-[var(--color-surface)] px-3 py-2.5 transition-all duration-200',
-          isActive
-            ? 'border-[var(--color-brand)] shadow-brand-glow'
-            : isComplete
-              ? 'border-[var(--color-brand)]/35 bg-[var(--color-brand-soft)]/40'
-              : 'border-[var(--color-line)] shadow-card hover:border-[var(--color-line-strong)] hover:shadow-card-hover',
-        )}
-      >
-        <Icon
-          className={cn(
-            'h-4 w-4 flex-shrink-0 stroke-[1.75]',
-            isActive
-              ? 'text-[var(--color-brand)]'
-              : isComplete
-                ? 'text-[var(--color-brand-ink)]'
-                : 'text-[var(--color-ink-faint)]',
-          )}
-        />
-        <div className="min-w-0 flex-1">
-          <div
-            className={cn(
-              'truncate text-[12.5px] font-bold tracking-tight leading-tight',
-              isActive ? 'text-[var(--color-brand-deep)]' : 'text-[var(--color-ink)]',
-            )}
-          >
-            {data.label}
-          </div>
-          {data.agent && data.agent !== data.label && (
-            <div className="font-mono mt-px truncate text-[10px] uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
-              {data.agent}
-            </div>
-          )}
-        </div>
-        <NodeStateMark status={data.status} />
-      </div>
-
-      {/* Hover peek surfaces description */}
-      {data.description && !isActive && (
-        <div
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 w-[208px] -translate-x-1/2',
-            'opacity-0 translate-y-1 transition-all duration-150',
-            'group-hover/node:opacity-100 group-hover/node:translate-y-0',
-          )}
-        >
-          <div className="break-keep rounded-md border border-[var(--color-line)] bg-[var(--color-ink)] px-2 py-1.5 text-[10.5px] leading-snug text-white shadow-pop">
-            {data.description}
-          </div>
-        </div>
-      )}
-
-      <Handle type="source" position={Position.Bottom} isConnectable={false} />
-    </div>
-  )
-}
-
-function NodeStateMark({ status }: { status: NodeStatus }) {
-  if (status === 'active') {
-    return (
-      <span
-        aria-label="실행 중"
-        className="relative flex h-2 w-2 flex-shrink-0 items-center justify-center"
-      >
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-brand)] opacity-60" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-brand)]" />
-      </span>
-    )
-  }
-  if (status === 'complete') {
-    return (
-      <span className="grid h-4 w-4 flex-shrink-0 place-items-center rounded-full bg-[var(--color-brand)] text-white">
-        <Check aria-label="완료" className="h-2.5 w-2.5 stroke-[3]" />
-      </span>
-    )
-  }
-  return (
-    <span
-      aria-label="대기"
-      className="inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[var(--color-ink-ghost)]/60"
-    />
-  )
-}
-
-function SentinelNode({ data }: NodeProps<RFNode<NodeData>>) {
-  const isEnd = data.sentinel === 'end'
-  const isLit = data.status === 'final' || data.status === 'complete'
-  const burst = isEnd && data.endBurst
-
-  return (
-    <div className="relative">
-      <Handle type="target" position={Position.Top} isConnectable={false} />
-      <div
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] transition-all duration-300',
-          isLit
-            ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white shadow-brand-glow'
-            : 'border-dashed border-[var(--color-line-strong)] bg-[var(--color-surface)] text-[var(--color-ink-faint)]',
-          burst && 'end-burst',
-        )}
-      >
-        {isEnd ? (
-          isLit ? (
-            <Check className="h-2.5 w-2.5 stroke-[3]" />
-          ) : (
-            <CircleDot className="h-2.5 w-2.5 stroke-[2]" />
-          )
-        ) : (
-          <CircleDot className="h-2.5 w-2.5 stroke-[2]" />
-        )}
-        {data.label}
-      </div>
-      <Handle type="source" position={Position.Bottom} isConnectable={false} />
-    </div>
-  )
 }
 
 /* ────────────── empty / loading / error ────────────── */
@@ -588,148 +506,6 @@ function ErrorState({ message }: { message: string }) {
       </p>
     </div>
   )
-}
-
-/* ────────────── flow build ────────────── */
-
-interface BuildArgs {
-  graph: GraphInfo
-  activeNode: string | null
-  history: string[]
-  busy: boolean
-  endBurst: boolean
-}
-
-function buildFlow({ graph, activeNode, history, busy, endBurst }: BuildArgs): {
-  nodes: RFNode<NodeData>[]
-  edges: Edge[]
-} {
-  const isRouter = graph.kind === 'supervisor' || graph.kind === 'orchestrator'
-  const routerId = isRouter
-    ? graph.nodes.find((n) => n.kind === 'supervisor' || n.kind === 'orchestrator')?.id
-    : null
-
-  const raw: RFNode<NodeData>[] = graph.nodes.map((n) => {
-    const status = computeNodeStatus({ n, activeNode, history, busy })
-    if (n.kind === 'sentinel') {
-      return {
-        id: n.id,
-        type: 'sentinel',
-        position: { x: 0, y: 0 },
-        data: {
-          label: n.label || (n.id === '__start__' ? '시작' : '끝'),
-          kind: 'sentinel',
-          sentinel: n.id === '__start__' ? 'start' : 'end',
-          status,
-          endBurst,
-        },
-      }
-    }
-    return {
-      id: n.id,
-      type: 'pill',
-      position: { x: 0, y: 0 },
-      data: {
-        label: n.label,
-        kind: n.kind,
-        agent: n.agent,
-        description: n.description,
-        status,
-      },
-    }
-  })
-
-  const edges: Edge[] = graph.edges.map((e, i) => {
-    const isConditional = !!e.conditional
-    const isLoop = !!e.loop
-    const targetActive = busy && activeNode === e.to
-    const traversed = history.includes(e.to)
-    const sourceTraversed =
-      e.from === '__start__' ||
-      history.includes(e.from) ||
-      (isRouter && e.from === routerId && history.length > 0)
-
-    const isActiveEdge = targetActive && sourceTraversed
-    const isCompleteEdge = traversed && !targetActive
-
-    const color = isActiveEdge
-      ? 'var(--color-brand)'
-      : isCompleteEdge
-        ? 'rgba(14, 165, 233, 0.6)'
-        : isLoop
-          ? 'rgba(14, 165, 233, 0.3)'
-          : 'var(--color-line-strong)'
-
-    return {
-      id: `e-${i}-${e.from}-${e.to}`,
-      source: e.from,
-      target: e.to,
-      type: 'bezier',
-      className: isActiveEdge ? 'edge-active' : undefined,
-      style: {
-        stroke: color,
-        strokeWidth: isActiveEdge ? 2 : 1.25,
-        strokeDasharray: isActiveEdge
-          ? '8 6'
-          : (isConditional && !isCompleteEdge) || isLoop
-            ? '4 4'
-            : undefined,
-      },
-    }
-  })
-
-  // Pass forward edges only to dagre so loop back-edges don't flatten
-  // the layout. Back-edges still render via React Flow using the
-  // dagre-computed positions.
-  const layoutEdges = edges.filter((_, i) => !graph.edges[i]!.loop)
-  const positioned = layout(raw, layoutEdges)
-  return { nodes: positioned, edges }
-}
-
-function computeNodeStatus({
-  n,
-  activeNode,
-  history,
-  busy,
-}: {
-  n: GraphInfo['nodes'][number]
-  activeNode: string | null
-  history: string[]
-  busy: boolean
-}): NodeStatus {
-  if (n.kind === 'sentinel') {
-    if (n.id === '__end__' && history.length > 0 && !busy) return 'final'
-    return 'idle'
-  }
-  if (n.id === activeNode) return 'active'
-  if (history.includes(n.id)) return 'complete'
-  const isRouter = n.kind === 'supervisor' || n.kind === 'orchestrator'
-  if (isRouter && history.length > 0) return 'complete'
-  if (isRouter && busy && history.length === 0) return 'active'
-  return 'idle'
-}
-
-function layout(nodes: RFNode<NodeData>[], edges: Edge[]): RFNode<NodeData>[] {
-  const g = new dagre.graphlib.Graph()
-  g.setDefaultEdgeLabel(() => ({}))
-  g.setGraph({ rankdir: 'TB', ranksep: 72, nodesep: 44, marginx: 28, marginy: 28 })
-
-  nodes.forEach((n) => {
-    const h = n.type === 'sentinel' ? NODE_H_SENTINEL : NODE_H_AGENT
-    g.setNode(n.id, { width: NODE_W, height: h })
-  })
-  edges.forEach((e) => g.setEdge(e.source, e.target))
-
-  dagre.layout(g)
-
-  return nodes.map((n) => {
-    const pos = g.node(n.id)
-    const h = n.type === 'sentinel' ? NODE_H_SENTINEL : NODE_H_AGENT
-    return {
-      ...n,
-      position: { x: pos.x - NODE_W / 2, y: pos.y - h / 2 },
-    }
-  })
 }
 
 /* ────────────── kind glyph / label ────────────── */
