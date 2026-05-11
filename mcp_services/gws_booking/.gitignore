@@ -1,0 +1,9 @@
+# OAuth credentials — NEVER commit these
+client_secret.json
+token.json
+
+# Local
+.venv/
+__pycache__/
+*.egg-info/
+.env

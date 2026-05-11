@@ -1,0 +1,8 @@
+name: scheduler
+kind: agent
+model: gemini-flash
+temperature: 0.0
+prompt: prompt.md
+description: 회의실 예약·일정 생성/수정/취소를 자연어로 처리. Google Calendar + Workspace 회의실 MCP 도구 사용.
+mcp_servers:
+  - gws_booking
