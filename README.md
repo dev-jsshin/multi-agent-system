@@ -41,8 +41,6 @@ multi-agent-system/
       api/                  /health, /chat (POST + SSE) 클라이언트
       hooks/                useAgents, useChat
       components/           Sidebar / TopBar / MessageList / Composer 등
-  examples/                 사내 에이전트를 플랫폼에 붙이는 패턴의 표본 (peer 서비스)
-    research_brief_agent/   MCP 로 wrap 된 다단계 리서치 에이전트 (독립 venv)
 ```
 
 ## Quickstart
@@ -235,7 +233,7 @@ curl -X POST http://localhost:8000/agents \
 
 ## 사내 에이전트 붙이기 (External agents)
 
-사내에서 이미 개발된 에이전트 (Python LangChain / LangGraph / CrewAI / 자체 framework / 다른 언어) 를 이 플랫폼에 붙이는 권장 패턴은 **MCP 서버로 self-wrap → 플랫폼은 MCP 도구로 소비** 입니다. 이 레포의 `examples/research_brief_agent/` 가 그 표본 — 자기 디렉토리에서 자기 venv 로 독립 실행되고, 한 개의 MCP 도구를 노출합니다. 자세한 단계는 [examples/research_brief_agent/README.md](examples/research_brief_agent/README.md) 참고.
+사내에서 이미 개발된 에이전트 (Python LangChain / LangGraph / CrewAI / 자체 framework / 다른 언어) 를 이 플랫폼에 붙이는 권장 패턴은 **MCP 서버로 self-wrap → 플랫폼은 MCP 도구로 소비** 입니다. 사내 에이전트는 자기 디렉토리에서 자기 venv 로 독립 실행되고, 공식 MCP SDK (`mcp[cli]` for Python, 또는 다른 언어용 SDK) 로 한 개 이상의 도구를 stdio / sse / streamable_http transport 로 노출합니다. 그 다음 위 표의 `POST /mcp` 또는 어드민 UI 의 `+ 새 MCP 서버` 로 등록.
 
 | 장점 | 한계 |
 |---|---|
