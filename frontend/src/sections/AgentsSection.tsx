@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Bot, ChevronRight, Lock, Plug } from 'lucide-react'
+import { Bot, ChevronRight, Lock, Plug, Sparkles, Users } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import {
-  Directory,
   EmptyHero,
   FilterTabs,
   PageHeader,
   PageShell,
   SearchInput,
+  StatStrip,
   Toolbar,
   TYPE,
 } from '@/components/section-controls'
@@ -50,10 +50,13 @@ export function AgentsSection() {
 
   const counts = useMemo(() => {
     const delegated = all.filter((a) => delegatedSet.has(a.name)).length
+    const withTools = all.filter((a) => (a.mcp_servers ?? []).length > 0).length
+    const direct = all.length - delegated
     return {
-      all: all.length,
-      public: all.length - delegated,
+      total: all.length,
+      direct,
       delegated,
+      withTools,
     }
   }, [all, delegatedSet])
 
@@ -62,13 +65,15 @@ export function AgentsSection() {
       <PageHeader
         title="에이전트"
         subtitle="이 플랫폼에 등록된 단일 LLM 에이전트. 행을 클릭해 모델·프롬프트·도구·실행 이력을 확인하세요."
-        right={
-          <span className={TYPE.metaValue}>
-            <span className="tabular-nums">{filtered.length}</span>
-            <span className="text-[var(--color-ink-ghost)]">/</span>
-            <span className="tabular-nums">{all.length}</span>
-          </span>
-        }
+      />
+
+      <StatStrip
+        items={[
+          { label: '전체 에이전트', value: counts.total, accent: 'brand' },
+          { label: '직접 호출', value: counts.direct, hint: '/chat 가능', accent: 'go' },
+          { label: '위임 전용', value: counts.delegated, hint: '슈퍼바이저 경유' },
+          { label: '도구 보유', value: counts.withTools, hint: 'MCP 연결' },
+        ]}
       />
 
       <Toolbar>
@@ -77,11 +82,17 @@ export function AgentsSection() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'all', label: '전체', count: counts.all },
-            { value: 'public', label: '직접 호출', count: counts.public },
+            { value: 'all', label: '전체', count: counts.total },
+            { value: 'public', label: '직접 호출', count: counts.direct },
             { value: 'delegated', label: '위임 전용', count: counts.delegated },
           ]}
         />
+        <span className="ml-auto hidden text-[11.5px] text-[var(--color-ink-faint)] sm:inline">
+          <span className="font-mono tabular-nums text-[var(--color-ink-soft)]">
+            {filtered.length}
+          </span>{' '}
+          개 표시 중
+        </span>
       </Toolbar>
 
       <div className="mt-5">
@@ -92,11 +103,11 @@ export function AgentsSection() {
             hint="검색어 또는 필터를 바꿔보세요."
           />
         ) : (
-          <Directory>
+          <ul className="overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">
             {filtered.map((a) => (
               <AgentRow key={a.name} info={a} delegated={delegatedSet.has(a.name)} />
             ))}
-          </Directory>
+          </ul>
         )}
       </div>
     </PageShell>
@@ -105,43 +116,113 @@ export function AgentsSection() {
 
 function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) {
   const tools = info.mcp_servers ?? []
+  const hasTools = tools.length > 0
+
   return (
-    <li className="border-t border-[var(--color-line)] first:border-t-0">
+    <li className="group border-t border-[var(--color-line)] first:border-t-0">
       <Link
         to={`/agents/${encodeURIComponent(info.name)}`}
-        className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]"
+        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 transition-colors hover:bg-[var(--color-mute)]/60"
       >
+        {/* Identity */}
         <Avatar name={info.name} role="agent" size="md" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
-            {delegated && (
-              <span
-                title="슈퍼바이저 / 오케스트레이터로부터 위임받아 실행되는 워커"
-                className="font-mono inline-flex flex-shrink-0 items-center gap-1 rounded-full border border-[var(--color-line)] bg-[var(--color-canvas)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]"
-              >
-                <Lock className="h-2.5 w-2.5 stroke-[1.75]" />
+            <span className={cn('truncate', TYPE.metaValue)}>단일 에이전트</span>
+            {delegated ? (
+              <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
                 위임 전용
-              </span>
-            )}
-            {tools.length > 0 && (
-              <span className="font-mono inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-[var(--color-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-brand-ink)]">
-                <Plug className="h-2.5 w-2.5 stroke-[2]" />
-                도구 {tools.length}
-              </span>
+              </Pill>
+            ) : (
+              <Pill tone="brand" icon={<Sparkles className="h-2.5 w-2.5 stroke-[2]" />}>
+                직접 호출
+              </Pill>
             )}
           </div>
           {info.description && (
-            <p className={cn('break-keep mt-0.5 line-clamp-1', TYPE.rowDesc)}>
-              {info.description}
-            </p>
+            <p className={cn('break-keep mt-1 line-clamp-1', TYPE.rowDesc)}>{info.description}</p>
           )}
         </div>
-        <span className="hidden flex-shrink-0 items-center gap-1 text-[11.5px] font-semibold text-[var(--color-brand-ink)] opacity-0 transition-opacity sm:inline-flex group-hover:opacity-100">
-          상세 <ArrowRight className="h-3 w-3 stroke-[2]" />
-        </span>
-        <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 stroke-[1.75] text-[var(--color-ink-ghost)]" />
+
+        {/* Capabilities trail (right-aligned, mono — reads as "specs") */}
+        <div className="flex flex-shrink-0 items-center gap-2">
+          <Capability
+            icon={<Plug className="h-3 w-3 stroke-[1.75]" />}
+            label="도구"
+            value={tools.length}
+            on={hasTools}
+          />
+          <Capability
+            icon={<Users className="h-3 w-3 stroke-[1.75]" />}
+            label="위임"
+            value={info.delegates_to?.length ?? 0}
+            on={(info.delegates_to?.length ?? 0) > 0}
+          />
+          <ChevronRight className="ml-1 h-3.5 w-3.5 stroke-[1.75] text-[var(--color-ink-ghost)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-ink)]" />
+        </div>
       </Link>
     </li>
   )
 }
+
+function Capability({
+  icon,
+  label,
+  value,
+  on,
+}: {
+  icon: React.ReactNode
+  label: string
+  value: number
+  on: boolean
+}) {
+  return (
+    <span
+      title={`${label} ${value}`}
+      className={cn(
+        'inline-flex h-6 items-center gap-1 rounded-md border px-1.5',
+        on
+          ? 'border-[var(--color-brand)]/25 bg-[var(--color-brand-soft)]/60 text-[var(--color-brand-ink)]'
+          : 'border-[var(--color-line)] bg-[var(--color-canvas)] text-[var(--color-ink-ghost)]',
+      )}
+    >
+      {icon}
+      <span className="font-mono text-[10.5px] font-bold tabular-nums leading-none">
+        {value}
+      </span>
+      <span className="hidden text-[10px] font-semibold uppercase tracking-[0.06em] sm:inline">
+        {label}
+      </span>
+    </span>
+  )
+}
+
+function Pill({
+  tone,
+  icon,
+  children,
+}: {
+  tone: 'brand' | 'ghost'
+  icon?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const cls =
+    tone === 'brand'
+      ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
+      : 'border border-[var(--color-line)] bg-[var(--color-canvas)] text-[var(--color-ink-faint)]'
+  return (
+    <span
+      className={cn(
+        'inline-flex flex-shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5',
+        TYPE.badge,
+        cls,
+      )}
+    >
+      {icon}
+      {children}
+    </span>
+  )
+}
+

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ChevronRight, Workflow as WorkflowIcon } from 'lucide-react'
+import { ChevronRight, GitBranch, Workflow as WorkflowIcon } from 'lucide-react'
 import {
-  Directory,
   EmptyHero,
   FilterTabs,
   PageHeader,
   PageShell,
   SearchInput,
+  StatStrip,
   Toolbar,
   TYPE,
 } from '@/components/section-controls'
@@ -25,7 +25,7 @@ export function WorkflowsSection() {
 
   const filtered = useMemo(() => {
     return all.filter((it) => {
-      const isComplex = it.kind !== 'workflow' || it.nodes.length >= 4
+      const isComplex = isBranching(it) || it.nodes.length >= 4
       if (filter === 'simple' && isComplex) return false
       if (filter === 'complex' && !isComplex) return false
       if (query) {
@@ -43,11 +43,15 @@ export function WorkflowsSection() {
   const counts = useMemo(() => {
     let simple = 0
     let complex = 0
+    let routing = 0
+    let totalNodes = 0
     for (const it of all) {
-      if (it.kind !== 'workflow' || it.nodes.length >= 4) complex++
+      totalNodes += it.nodes.length
+      if (isBranching(it)) routing++
+      if (isBranching(it) || it.nodes.length >= 4) complex++
       else simple++
     }
-    return { all: all.length, simple, complex }
+    return { all: all.length, simple, complex, routing, totalNodes }
   }, [all])
 
   return (
@@ -55,13 +59,15 @@ export function WorkflowsSection() {
       <PageHeader
         title="워크플로우"
         subtitle="여러 에이전트를 직렬·분기로 묶어 한 번에 실행하는 단위. 행을 클릭해 상세 토폴로지·실행 이력·단발 실행 패널을 확인하세요."
-        right={
-          <span className={TYPE.metaValue}>
-            <span className="tabular-nums">{filtered.length}</span>
-            <span className="text-[var(--color-ink-ghost)]">/</span>
-            <span className="tabular-nums">{all.length}</span>
-          </span>
-        }
+      />
+
+      <StatStrip
+        items={[
+          { label: '워크플로우', value: counts.all, accent: 'brand' },
+          { label: '단순 직렬', value: counts.simple, hint: '≤3 노드' },
+          { label: '분기·라우팅', value: counts.complex, hint: '4+ 또는 LLM 라우터', accent: 'go' },
+          { label: '연결된 노드', value: counts.totalNodes, hint: '에이전트 합' },
+        ]}
       />
 
       <Toolbar>
@@ -75,6 +81,12 @@ export function WorkflowsSection() {
             { value: 'complex', label: '분기', count: counts.complex },
           ]}
         />
+        <span className="ml-auto hidden text-[11.5px] text-[var(--color-ink-faint)] sm:inline">
+          <span className="font-mono tabular-nums text-[var(--color-ink-soft)]">
+            {filtered.length}
+          </span>{' '}
+          개 표시 중
+        </span>
       </Toolbar>
 
       <div className="mt-5">
@@ -92,53 +104,193 @@ export function WorkflowsSection() {
             }
           />
         ) : (
-          <Directory>
+          <ul className="overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">
             {filtered.map((it) => (
               <OrchestrationRow key={`${it.kind}:${it.name}`} info={it} />
             ))}
-          </Directory>
+          </ul>
         )}
       </div>
     </PageShell>
   )
 }
 
+function isBranching(info: OrchestrationItem): boolean {
+  return info.kind === 'supervisor' || info.kind === 'orchestrator'
+}
+
 function OrchestrationRow({ info }: { info: OrchestrationItem }) {
-  const isBranching = info.kind === 'supervisor' || info.kind === 'orchestrator'
+  const branching = isBranching(info)
+  const Icon = branching ? GitBranch : WorkflowIcon
+
   return (
-    <li className="border-t border-[var(--color-line)] first:border-t-0">
+    <li className="group border-t border-[var(--color-line)] first:border-t-0">
       <Link
         to={`/workflows/${encodeURIComponent(info.name)}`}
-        className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]"
+        className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]/60 sm:grid sm:grid-cols-[minmax(0,360px)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-6 sm:gap-y-0"
       >
-        <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-md bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]">
-          <WorkflowIcon className="h-4 w-4 stroke-[1.75]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
-            <NodeCountBadge count={info.nodes.length} branching={isBranching} />
+        {/* Identity */}
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className={cn(
+              'mt-0.5 grid h-9 w-9 flex-shrink-0 place-items-center rounded-md',
+              branching
+                ? 'bg-[var(--color-brand)] text-white shadow-brand-glow'
+                : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]',
+            )}
+          >
+            <Icon className="h-4 w-4 stroke-[1.75]" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
+              <KindBadge kind={info.kind} />
+            </div>
+            {info.description && (
+              <p className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}>
+                {info.description}
+              </p>
+            )}
           </div>
-          {info.description && (
-            <p className={cn('break-keep mt-0.5 line-clamp-1', TYPE.rowDesc)}>
-              {info.description}
-            </p>
-          )}
         </div>
-        <span className="hidden flex-shrink-0 items-center gap-1 text-[11.5px] font-semibold text-[var(--color-brand-ink)] opacity-0 transition-opacity sm:inline-flex group-hover:opacity-100">
-          상세 <ArrowRight className="h-3 w-3 stroke-[2]" />
-        </span>
-        <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 stroke-[1.75] text-[var(--color-ink-ghost)]" />
+
+        {/* Pipeline mini-viz */}
+        <div className="min-w-0">
+          <Pipeline info={info} />
+        </div>
+
+        {/* Affordance */}
+        <div className="hidden flex-shrink-0 items-center gap-2 sm:flex">
+          <span className="font-mono tabular-nums text-[11px] text-[var(--color-ink-faint)]">
+            {info.nodes.length}
+            <span className="ml-0.5 text-[10px] uppercase tracking-[0.06em]">
+              {branching ? '분기' : '노드'}
+            </span>
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 stroke-[1.75] text-[var(--color-ink-ghost)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-ink)]" />
+        </div>
       </Link>
     </li>
   )
 }
 
-function NodeCountBadge({ count, branching }: { count: number; branching: boolean }) {
+function KindBadge({ kind }: { kind: OrchestrationItem['kind'] }) {
+  const map = {
+    workflow: { label: '직렬', tone: 'mute' as const },
+    supervisor: { label: '슈퍼바이저', tone: 'brand' as const },
+    orchestrator: { label: '오케스트레이터', tone: 'brand' as const },
+  }
+  const c = map[kind]
+  const cls =
+    c.tone === 'brand'
+      ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
+      : 'border border-[var(--color-line)] bg-[var(--color-canvas)] text-[var(--color-ink-faint)]'
   return (
-    <span className="font-mono inline-flex flex-shrink-0 items-center rounded-full border border-[var(--color-line)] bg-[var(--color-canvas)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-faint)]">
-      <span className="tabular-nums">{count}</span>
-      <span className="ml-1">{branching ? '분기' : '노드'}</span>
+    <span
+      className={cn(
+        'inline-flex flex-shrink-0 items-center rounded-full px-1.5 py-0.5',
+        TYPE.badge,
+        cls,
+      )}
+    >
+      {c.label}
+    </span>
+  )
+}
+
+/* ─────────── Pipeline mini-visualization
+   For workflows: 시작 → 01 → 02 → ... → 끝 with hairline connectors.
+   For supervisors: a router node fanning out to children.
+*/
+function Pipeline({ info }: { info: OrchestrationItem }) {
+  const branching = isBranching(info)
+  if (branching) return <RouterPipeline info={info} />
+  return <SerialPipeline info={info} />
+}
+
+function SerialPipeline({ info }: { info: OrchestrationItem }) {
+  const nodes = info.nodes
+  // Render up to 4 with overflow indicator
+  const shown = nodes.slice(0, 4)
+  const overflow = nodes.length - shown.length
+
+  return (
+    <div className="flex items-center gap-1.5 overflow-hidden">
+      <SentinelNode label="시작" />
+      <Connector />
+      {shown.map((n, i) => (
+        <span key={n.id} className="flex min-w-0 items-center gap-1.5">
+          <PipelineNode index={i + 1} label={n.label} />
+          {(i < shown.length - 1 || overflow > 0) && <Connector />}
+        </span>
+      ))}
+      {overflow > 0 && (
+        <>
+          <span className="font-mono whitespace-nowrap rounded-md border border-dashed border-[var(--color-line-strong)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-ink-faint)]">
+            +{overflow}
+          </span>
+          <Connector />
+        </>
+      )}
+      <SentinelNode label="끝" />
+    </div>
+  )
+}
+
+function RouterPipeline({ info }: { info: OrchestrationItem }) {
+  const nodes = info.nodes.slice(0, 3)
+  const overflow = info.nodes.length - nodes.length
+  return (
+    <div className="flex items-center gap-2 overflow-hidden">
+      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-brand)]/30 bg-[var(--color-brand-soft)] px-2 py-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--color-brand-ink)]">
+        <GitBranch className="h-2.5 w-2.5 stroke-[2.25]" /> 라우터
+      </span>
+      <span className="font-mono text-[10px] text-[var(--color-ink-ghost)]">⤳</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        {nodes.map((n) => (
+          <span
+            key={n.id}
+            className="font-mono inline-flex items-center rounded-md border border-[var(--color-line)] bg-[var(--color-canvas)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-ink-soft)]"
+          >
+            {n.label}
+          </span>
+        ))}
+        {overflow > 0 && (
+          <span className="font-mono inline-flex items-center rounded-md border border-dashed border-[var(--color-line-strong)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-ink-faint)]">
+            +{overflow}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PipelineNode({ index, label }: { index: number; label: string }) {
+  return (
+    <span className="inline-flex max-w-[140px] items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-canvas)] py-0.5 pl-1 pr-2">
+      <span className="font-mono inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded bg-[var(--color-brand-soft)] text-[9.5px] font-bold tabular-nums text-[var(--color-brand-ink)]">
+        {String(index).padStart(2, '0')}
+      </span>
+      <span className="break-keep truncate text-[11px] font-semibold text-[var(--color-ink-soft)]">
+        {label}
+      </span>
+    </span>
+  )
+}
+
+function SentinelNode({ label }: { label: string }) {
+  return (
+    <span className="font-mono inline-flex items-center rounded-full border border-dashed border-[var(--color-line-strong)] bg-[var(--color-surface)] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--color-ink-faint)]">
+      {label}
+    </span>
+  )
+}
+
+function Connector() {
+  return (
+    <span aria-hidden="true" className="flex flex-shrink-0 items-center">
+      <span className="block h-px w-3 bg-[var(--color-line-strong)]" />
+      <span className="block h-1 w-1 rotate-45 border-r border-t border-[var(--color-line-strong)]" />
     </span>
   )
 }
