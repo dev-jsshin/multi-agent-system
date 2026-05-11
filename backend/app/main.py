@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.agent_core import load_agents
+from app.agent_core import load_agents, load_agents_async
 from app.api.agents import router as agents_router
 from app.api.chat import router as chat_router
 from app.api.graph import router as graph_router
@@ -12,13 +12,17 @@ from app.api.knowledge import router as knowledge_router
 from app.api.mcp import router as mcp_router
 from app.api.runs import router as runs_router
 from app.api.threads import router as threads_router
+from app.api.workflows import router as workflows_router
 from app.graph import set_checkpointer
-from app.llm import load_registry
-from app.mcp import server_status as mcp_server_status, shutdown as mcp_shutdown, startup as mcp_startup
 from app.knowledge import init_knowledge
-from app.persistence import init_runs, init_threads
+from app.llm import load_registry
+from app.mcp import load_mcp_catalog_async
+from app.mcp import server_status as mcp_server_status
+from app.mcp import shutdown as mcp_shutdown
+from app.mcp import startup as mcp_startup
+from app.persistence import init_catalog, init_runs, init_threads
 from app.persistence.threads import DB_PATH
-from app.workflow import load_workflows
+from app.workflow import load_workflows, load_workflows_async
 
 load_dotenv()
 
@@ -41,6 +45,14 @@ async def lifespan(_: FastAPI):
         await init_threads()
         await init_runs()
         await init_knowledge()
+        await init_catalog()
+
+        # Warm in-process registry caches with the YAML+DB merge before
+        # any request is served (and before MCP startup needs to read the
+        # merged server list to know which subprocesses to launch).
+        await load_mcp_catalog_async()
+        await load_agents_async()
+        await load_workflows_async()
 
         await mcp_startup()
         try:
@@ -57,6 +69,7 @@ app.include_router(mcp_router)
 app.include_router(runs_router)
 app.include_router(knowledge_router)
 app.include_router(agents_router)
+app.include_router(workflows_router)
 
 
 @app.get("/health")

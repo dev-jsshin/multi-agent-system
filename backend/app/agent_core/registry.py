@@ -1,17 +1,29 @@
-"""Agent plugin registry.
+"""Agent plugin registry — YAML built-ins + DB user catalog merge.
 
-Scans `agents/<name>/config.yaml` and registers each agent. Nothing in the
-codebase should hardcode an agent name — call sites resolve agents through
-the registry.
+Two sources feed the live registry:
+
+1. **YAML built-ins** — `agents/<name>/config.yaml` + `prompt.md`. Always
+   present, version-controlled, the platform's defaults.
+2. **DB user catalog** — rows in `custom_agents` (Phase 3A). Created at
+   runtime via the admin API.
+
+On name collision **DB wins** so an admin can override a built-in's
+config/prompt without touching YAML. The compiled-graph cache in
+`app.graph.runner` is invalidated whenever the registry changes (see
+`invalidate_agents`).
+
+Nothing in the codebase should hardcode an agent name — call sites
+resolve agents through this registry.
 """
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field
+
+from app.persistence.catalog import list_custom_agents
 
 
 class AgentConfig(BaseModel):
@@ -43,15 +55,23 @@ class AgentConfig(BaseModel):
 class AgentDefinition(BaseModel):
     config: AgentConfig
     prompt_text: str
-    path: Path
+    # Filesystem path of the agent's plugin folder. None for DB-backed
+    # agents (Phase 3A) since they have no on-disk presence.
+    path: Path | None = None
+    # Provenance — useful in the admin UI to mark "built-in vs custom".
+    source: Literal["yaml", "db"] = "yaml"
 
 
 DEFAULT_AGENTS_DIR = Path("agents")
 
+# In-process cache of the merged registry. Cleared via `invalidate_agents()`
+# when the DB user catalog changes. Synchronous reads (sync `load_agents`)
+# return the cached snapshot; the cache is populated lazily on first call
+# and refreshed by the FastAPI mutation handlers.
+_cache: dict[str, AgentDefinition] | None = None
 
-@lru_cache(maxsize=1)
-def load_agents(agents_dir: Path | None = None) -> dict[str, AgentDefinition]:
-    agents_dir = agents_dir or DEFAULT_AGENTS_DIR
+
+def _load_yaml_agents(agents_dir: Path) -> dict[str, AgentDefinition]:
     out: dict[str, AgentDefinition] = {}
     if not agents_dir.exists():
         return out
@@ -64,9 +84,75 @@ def load_agents(agents_dir: Path | None = None) -> dict[str, AgentDefinition]:
         cfg = AgentConfig.model_validate(yaml.safe_load(cfg_path.read_text()))
         prompt_text = (child / cfg.prompt).read_text()
         if cfg.name in out:
-            raise ValueError(f"Duplicate agent name: {cfg.name}")
-        out[cfg.name] = AgentDefinition(config=cfg, prompt_text=prompt_text, path=child)
+            raise ValueError(f"Duplicate YAML agent name: {cfg.name}")
+        out[cfg.name] = AgentDefinition(
+            config=cfg, prompt_text=prompt_text, path=child, source="yaml"
+        )
     return out
+
+
+def _row_to_definition(row: dict) -> AgentDefinition:
+    """Translate a `custom_agents` row into an AgentDefinition.
+
+    DB rows store the prompt body inline (no `prompt.md` indirection).
+    """
+    cfg = AgentConfig(
+        name=row["name"],
+        model=row["model"],
+        temperature=row.get("temperature", 0.0),
+        prompt="<inline>",  # marker — for DB agents, prompt_text is authoritative
+        description=row.get("description"),
+        kind=row.get("kind", "agent"),
+        delegates_to=row.get("delegates_to") or [],
+        mcp_servers=row.get("mcp_servers") or [],
+        knowledge=row.get("knowledge") or [],
+        max_iterations=row.get("max_iterations", 6),
+    )
+    return AgentDefinition(
+        config=cfg, prompt_text=row.get("prompt", ""), path=None, source="db"
+    )
+
+
+async def load_agents_async(
+    agents_dir: Path | None = None,
+) -> dict[str, AgentDefinition]:
+    """Async load: YAML built-ins overlaid with DB user catalog (DB wins).
+
+    Refreshes the in-process cache so subsequent sync `load_agents()` reads
+    see the latest state. Also clears the downstream compiled-graph cache
+    so any topology change takes effect on the next request.
+
+    Lifespan startup calls this once. Every mutating endpoint
+    (POST/PUT/DELETE on /agents) calls this after the DB write.
+    """
+    global _cache
+    yaml_part = _load_yaml_agents(agents_dir or DEFAULT_AGENTS_DIR)
+    db_rows = await list_custom_agents()
+    merged = dict(yaml_part)  # start from YAML
+    for row in db_rows:
+        merged[row["name"]] = _row_to_definition(row)  # DB wins
+    _cache = merged
+    # Local import — graph.runner imports from agent_core, so module-level
+    # would cycle.
+    from app.graph.runner import get_workflow
+
+    get_workflow.cache_clear()
+    return merged
+
+
+def load_agents(agents_dir: Path | None = None) -> dict[str, AgentDefinition]:
+    """Sync accessor used by request handlers and graph compilation.
+
+    Returns the cache populated by `load_agents_async` (warmed during
+    lifespan startup). If never warmed (e.g. ad-hoc script before the
+    FastAPI lifecycle), falls back to YAML only — DB-defined agents
+    won't appear until an async caller refreshes the cache.
+    """
+    global _cache
+    if _cache is not None:
+        return _cache
+    _cache = _load_yaml_agents(agents_dir or DEFAULT_AGENTS_DIR)
+    return _cache
 
 
 def get_agent(name: str) -> AgentDefinition:
