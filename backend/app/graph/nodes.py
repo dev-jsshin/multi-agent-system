@@ -19,8 +19,11 @@ into leaf agents only.
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import SystemMessage
 from langgraph.constants import END
@@ -34,6 +37,33 @@ from app.graph.state import WorkflowState
 from app.knowledge import knowledge_tools_for
 from app.llm.factory import build_chat_model
 from app.mcp import tools_for as mcp_tools_for
+
+# Single source for "what time is it" in agent prompts. LLM 들이 학습 시점 기준의
+# 날짜를 가정하지 않게 매 노드 호출마다 fresh 하게 system message 앞에 붙인다.
+# "내일", "다음주 화요일" 같은 상대 표현을 정확히 ISO 시각으로 변환하기 위함.
+_WEEKDAY_KR = ["월", "화", "수", "목", "금", "토", "일"]
+
+
+def _runtime_context_prefix() -> str:
+    tz_name = os.environ.get("APP_TIMEZONE", "Asia/Seoul")
+    now = datetime.now(ZoneInfo(tz_name))
+    return (
+        "# 런타임 컨텍스트 (시스템 자동 주입, 매 턴 갱신)\n"
+        f"- 현재 시각: {now.isoformat(timespec='seconds')}\n"
+        f"- 타임존: {tz_name}\n"
+        f"- 요일: {_WEEKDAY_KR[now.weekday()]}요일\n"
+        "- '오늘/내일/이번 주' 같은 상대 표현은 위 시각 기준으로 절대 ISO 8601 로 변환해 사용한다.\n\n"
+    )
+
+
+def _make_prompt_builder(base: str) -> Callable[[WorkflowState], list]:
+    """Callable form for create_react_agent — runtime context prepended per call."""
+
+    def build(state: WorkflowState) -> list:
+        sys = SystemMessage(content=_runtime_context_prefix() + base)
+        return [sys, *state["messages"]]
+
+    return build
 
 
 def agent_node(
@@ -65,7 +95,7 @@ def agent_node(
     return create_react_agent(
         llm,
         tools=tools,
-        prompt=definition.prompt_text,
+        prompt=_make_prompt_builder(definition.prompt_text),
         name=cfg.name,
     )
 
@@ -81,9 +111,10 @@ def _direct_call_node(
     factory hands us.
     """
     cfg = definition.config
-    system = SystemMessage(content=definition.prompt_text)
+    base_prompt = definition.prompt_text
 
     async def call(state: WorkflowState) -> dict[str, Any]:
+        system = SystemMessage(content=_runtime_context_prefix() + base_prompt)
         response = await llm.ainvoke([system, *state["messages"]])
         try:
             response.name = cfg.name
@@ -125,9 +156,10 @@ def supervisor_node(
 
     llm = build_chat_model(cfg.model, temperature=cfg.temperature)
     llm_route = llm.with_structured_output(Route)
-    system = SystemMessage(content=definition.prompt_text)
+    base_prompt = definition.prompt_text
 
     async def call(state: WorkflowState) -> Command:
+        system = SystemMessage(content=_runtime_context_prefix() + base_prompt)
         messages = [system, *state["messages"]]
         decision: Route = await llm_route.ainvoke(messages)
         target = decision.agent if decision.agent in delegates else delegates[0]
@@ -186,9 +218,10 @@ def orchestrator_node(
 
     llm = build_chat_model(cfg.model, temperature=cfg.temperature)
     llm_route = llm.with_structured_output(Decision)
-    system = SystemMessage(content=definition.prompt_text)
+    base_prompt = definition.prompt_text
 
     async def call(state: WorkflowState) -> Command:
+        system = SystemMessage(content=_runtime_context_prefix() + base_prompt)
         msgs = state["messages"]
         # Count AI hops since the last user turn — bounds the loop without
         # needing extra state. Each delegate produces ≥1 AI message before

@@ -15,6 +15,10 @@ export default defineConfig({
     },
   },
   server: {
+    // Bind to all interfaces so other machines on the LAN can reach the
+    // dev server at http://<this-host-LAN-IP>:5173/. Default ('localhost')
+    // only accepts loopback connections.
+    host: '0.0.0.0',
     port: 5173,
     proxy: {
       '/api': {

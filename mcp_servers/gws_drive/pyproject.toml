@@ -1,0 +1,15 @@
+[project]
+name = "gws-drive"
+version = "0.1.0"
+description = "MCP server for Google Drive 파일 검색/정리 (오래된 파일 / 휴지통 관리)"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp[cli]>=1.2.0",
+    "google-api-python-client>=2.150.0",
+    "google-auth-oauthlib>=1.2.0",
+    "google-auth-httplib2>=0.2.0",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.ruff]
+line-length = 100

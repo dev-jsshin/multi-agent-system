@@ -21,7 +21,7 @@
 ### 1. 의존성 설치
 
 ```bash
-cd mcp_services/gws_booking
+cd mcp_servers/gws_booking
 uv sync
 ```
 
@@ -44,7 +44,7 @@ https://console.cloud.google.com/ 에서:
 5. 다운로드된 JSON 을 이 디렉토리에 **`client_secret.json`** 으로 저장:
    ```bash
    mv ~/Downloads/client_secret_*.json \
-      mcp_services/gws_booking/client_secret.json
+      mcp_servers/gws_booking/client_secret.json
    ```
    (`.gitignore` 에 등록돼 있어 절대 commit 안 됨)
 
@@ -86,7 +86,7 @@ uv run mcp dev server.py
 | name | `calendar` |
 | transport | `stdio` |
 | command | `uv` |
-| args | `["run", "--directory", "<repo-root>/mcp_services/gws_booking", "python", "server.py"]` (실제 등록 시 `<repo-root>` 를 본인 머신의 절대 경로로 치환) |
+| args | `["run", "--directory", "<repo-root>/mcp_servers/gws_booking", "python", "server.py"]` (실제 등록 시 `<repo-root>` 를 본인 머신의 절대 경로로 치환) |
 | description | Google Calendar + Workspace 회의실 booking |
 
 저장 후 **백엔드 재시작**.
@@ -106,5 +106,6 @@ uv run mcp dev server.py
 - **인증 모델**: 단일 사용자 OAuth. 본인 캘린더만 접근. 멀티유저 가능하게 하려면 per-user OAuth 흐름 필요 (Phase 4 인증 트랙).
 - **회의실 자동 목록**: workspace admin scope 필요. 본인이 admin 아니면 수동 fallback 사용.
 - **타임존**: 기본 `Asia/Seoul`. 다른 곳이면 `.env` 의 `CALENDAR_TIMEZONE` 수정.
+- **사무실/건물 필터**: 여러 지점이 있는 조직에서 다른 지점 회의실이 잘못 잡히는 사고를 막기 위해 `.env` 에 `GWS_BUILDING=<buildingId>` 설정 가능 (Workspace Resources 의 buildingId 와 일치해야 함). 설정 시 `list_rooms()` 가 기본적으로 그 건물만 반환. 다른 사무실까지 검색해야 할 때만 `include_other_buildings=True` 인자로 우회.
 - **반복 일정**: `create_meeting` 은 단발 이벤트만. recurrence 지원은 별도 추가 필요.
 - **참석자 응답 확인**: `attendees[].response` 로 노출하지만 실시간 변경 알림은 없음.

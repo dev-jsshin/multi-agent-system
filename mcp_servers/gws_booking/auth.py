@@ -10,8 +10,11 @@ Run once interactively:
 refresh_token 으로 갱신합니다 (refresh_token 은 만료 없음, revoke 까지 유효).
 
 파일:
-    client_secret.json  — Google Cloud Console 에서 받은 OAuth client (gitignored)
-    token.json          — 첫 인증 후 저장되는 access/refresh token (gitignored)
+    client_secret.json / credentials.json  — Google Cloud Console 에서 받은
+        OAuth client. 둘 중 어느 이름이든 OK (둘 다 gitignored). Google quickstart
+        문서는 credentials.json 을 쓰고, console 기본 다운로드는
+        client_secret_<id>.json 이라 둘 다 지원.
+    token.json  — 첫 인증 후 저장되는 access/refresh token (gitignored)
 """
 from __future__ import annotations
 
@@ -23,8 +26,20 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
 HERE = Path(__file__).parent
-CLIENT_SECRET = HERE / "client_secret.json"
+
+# Look for both common names. credentials.json takes precedence if both exist.
+_CLIENT_SECRET_CANDIDATES = [
+    HERE / "credentials.json",
+    HERE / "client_secret.json",
+]
 TOKEN = HERE / "token.json"
+
+
+def _resolve_client_secret() -> Path | None:
+    for p in _CLIENT_SECRET_CANDIDATES:
+        if p.exists():
+            return p
+    return None
 
 # Scopes:
 #   - calendar          : 본인 캘린더의 이벤트 + freebusy 전체 권한
@@ -59,15 +74,17 @@ def load_credentials() -> Credentials:
         TOKEN.write_text(creds.to_json())
         return creds
 
-    if not CLIENT_SECRET.exists():
+    client_secret = _resolve_client_secret()
+    if client_secret is None:
         raise RuntimeError(
-            f"OAuth client 자격증명이 없습니다: {CLIENT_SECRET}\n"
-            "Google Cloud Console → APIs & Services → Credentials → "
-            "OAuth client ID → Desktop app 으로 받아서 client_secret.json 으로 저장하세요. "
+            f"OAuth client 자격증명이 없습니다 — 다음 중 한 위치에 파일이 있어야 합니다:\n"
+            + "\n".join(f"  - {p}" for p in _CLIENT_SECRET_CANDIDATES)
+            + "\nGoogle Cloud Console → APIs & Services → Credentials → "
+            "OAuth client ID → Desktop app 으로 받아서 둘 중 한 이름으로 저장하세요. "
             "자세한 단계는 README 참고."
         )
 
-    flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES)
+    flow = InstalledAppFlow.from_client_secrets_file(str(client_secret), SCOPES)
     creds = flow.run_local_server(port=0)
     TOKEN.write_text(creds.to_json())
     return creds

@@ -1,0 +1,57 @@
+# Multi-agent platform — 사내망 HTTPS reverse proxy
+#
+# 사내 IP 로 HTTPS 노출하면서 ① /api/* 는 backend 로 프록시,
+# ② 그 외는 frontend 정적 빌드물을 서빙.
+#
+# 적용 전 아래 3개 placeholder 를 환경에 맞게 치환하세요:
+#
+#   HOST_IP         플랫폼을 노출할 사내 IP (예: 10.0.0.10)
+#   FRONTEND_DIST   frontend/dist 의 절대경로
+#   BACKEND_PORT    uvicorn 포트 (기본 8000)
+#
+# 또는 README 의 sed 명령으로 한 번에 치환된 Caddyfile.local 생성.
+
+{
+	# Caddy 가 IP 호스트 listen 시 :80 자동 redirect 를 만드는데, 사내망에서는
+	# 그냥 :443 만 노출시키려고 disable. 필요하면 아래 http://HOST_IP 블록 활성화.
+	auto_https disable_redirects
+}
+
+https://HOST_IP {
+	# Caddy 내부 PKI 가 self-signed 인증서 자동 발급 + 90일 단위 자동 갱신.
+	# 첫 실행 시 사내 클라이언트들에 root CA 배포 권장 — 안 하면 브라우저 경고가
+	# 매 첫 접속마다 한 번 (한 번 클릭으로 통과 가능, dismiss 후 정상 사용).
+	tls internal
+
+	encode zstd gzip
+
+	# /api/* → backend (prefix 제거 후 전달).
+	# flush_interval -1 = 응답 버퍼링 끄기. SSE 스트리밍에 필수.
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:BACKEND_PORT {
+			flush_interval -1
+		}
+	}
+
+	# 그 외 — SPA. React Router 가 클라이언트 라우팅 처리하므로
+	# 모든 unknown path 는 index.html 로 fallback.
+	handle {
+		root * FRONTEND_DIST
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# (선택) :80 → :443 redirect. 사용자가 http:// 로 접근하는 경우만 필요.
+# http://HOST_IP {
+# 	redir https://{host}{uri} permanent
+# }
+
+# 사내 PKI 가 이미 있고 그 인증서를 쓰고 싶다면 위 `tls internal` 을 아래로 대체:
+# tls /etc/ssl/internal/host.crt /etc/ssl/internal/host.key
+# 발급 시 SAN 에 `IP:HOST_IP` 가 포함돼야 함.

@@ -1,0 +1,7 @@
+# Caddyfile.local — 환경별 sed 치환 결과물. 실제 HOST_IP / 절대경로
+# 포함되므로 커밋 금지.
+Caddyfile.local
+
+# Caddy 자동 생성 데이터 (실행 디렉토리에 생기는 경우)
+caddy_data/
+caddy_config/
