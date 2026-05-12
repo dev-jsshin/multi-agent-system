@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChatSidebar } from '@/components/ChatSidebar'
+import { ChatHeader } from '@/components/ChatHeader'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/MessageList'
-import { SectionShell } from '@/components/SectionShell'
-import { TopBar } from '@/components/TopBar'
 import { TraceInspector } from '@/components/TraceInspector'
 import { deleteThread, fetchThreadDetail, renameThread } from '@/api/threads'
 import { useAgents } from '@/hooks/useAgents'
@@ -14,15 +12,12 @@ import { useChatStore } from '@/state/chat-context'
 
 export function ChatSection() {
   const { health, state: connection } = useAgents()
-  const { threads, loading: threadsLoading, refresh: refreshThreads } = useThreads()
+  const { threads, refresh: refreshThreads } = useThreads()
   const chat = useChatStore()
   const [draft, setDraft] = useState('')
   const location = useLocation()
   const navigate = useNavigate()
 
-  // Honor a `targetAgent` handoff from /workflows or /agents 테스트 buttons.
-  // Switch to a fresh draft for that target, then clear the location state
-  // so a refresh doesn't keep re-triggering it.
   useEffect(() => {
     const target = (location.state as { targetAgent?: string } | null)?.targetAgent
     if (!target) return
@@ -34,7 +29,6 @@ export function ChatSection() {
   const visibleAgents = useMemo(() => publicSingleAgents(health), [health])
   const orchestrations = useMemo(() => buildOrchestrations(health), [health])
 
-  // Default-select once /health resolves and we don't yet have a target.
   useEffect(() => {
     if (chat.agent) return
     if (orchestrations.length) {
@@ -47,10 +41,6 @@ export function ChatSection() {
     }
   }, [chat, visibleAgents, orchestrations])
 
-  // Reflect new threads in the sidebar list immediately.
-  // threadId 가 처음 붙는 순간 + 스트리밍이 끝나는 순간 둘 다 refresh —
-  // 백엔드 DB commit 과 SSE 이벤트 emit 순서가 어긋나도 사이드바가 새 대화를
-  // 놓치지 않도록.
   useEffect(() => {
     if (chat.threadId) void refreshThreads()
   }, [chat.threadId, refreshThreads])
@@ -58,7 +48,6 @@ export function ChatSection() {
     if (!chat.busy && chat.threadId) void refreshThreads()
   }, [chat.busy, chat.threadId, refreshThreads])
 
-  // ⌘/Ctrl + N starts a fresh draft (background streams stay alive).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
@@ -72,13 +61,11 @@ export function ChatSection() {
   }, [chat])
 
   const handleSelectAgent = (a: string) => {
+    // 리스트의 runnable 클릭 = 그 runnable 로 새 대화 시작.
+    // 같은 runnable + 빈 대화면 no-op.
     if (a === chat.agent && !chat.threadId) return
+    if (chat.threadId) chat.newChat()
     chat.selectAgent(a)
-    setDraft('')
-  }
-
-  const handleNewConversation = () => {
-    chat.newChat()
     setDraft('')
   }
 
@@ -120,52 +107,43 @@ export function ChatSection() {
 
   return (
     <div className="flex h-full w-full">
-      <SectionShell
-        sidebar={
-          <ChatSidebar
-            threads={threads}
-            threadsLoading={threadsLoading}
-            threadId={chat.threadId}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ChatHeader
+          agent={chat.agent}
+          agents={visibleAgents}
+          orchestrations={orchestrations}
+          threads={threads}
+          threadId={chat.threadId}
+          busy={chat.busy}
+          isStreaming={chat.isStreaming}
+          onSelectAgent={handleSelectAgent}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={handleDeleteThread}
+          onRenameThread={handleRenameThread}
+          onStop={chat.stop}
+        />
+
+        <div className="flex-1 overflow-y-auto scrollbar-thin">
+          <MessageList
+            messages={chat.messages}
             agent={chat.agent}
             agents={visibleAgents}
             orchestrations={orchestrations}
-            connection={connection}
-            health={health}
-            onNewConversation={handleNewConversation}
-            onSelectThread={handleSelectThread}
-            onDeleteThread={handleDeleteThread}
-            onRenameThread={handleRenameThread}
             onSelectAgent={handleSelectAgent}
-            isThreadStreaming={chat.isStreaming}
+            onPromptClick={setDraft}
           />
-        }
-        main={
-          <>
-            <TopBar threadId={chat.threadId} busy={chat.busy} onStop={chat.stop} />
+        </div>
 
-            <div className="flex-1 overflow-y-auto scrollbar-thin">
-              <MessageList
-                messages={chat.messages}
-                agent={chat.agent}
-                agents={visibleAgents}
-                orchestrations={orchestrations}
-                onSelectAgent={handleSelectAgent}
-                onPromptClick={setDraft}
-              />
-            </div>
-
-            <Composer
-              agent={chat.agent}
-              value={draft}
-              onChange={setDraft}
-              onSend={handleSend}
-              onStop={chat.stop}
-              busy={chat.busy}
-              disabled={!chat.agent || connection === 'offline'}
-            />
-          </>
-        }
-      />
+        <Composer
+          agent={chat.agent}
+          value={draft}
+          onChange={setDraft}
+          onSend={handleSend}
+          onStop={chat.stop}
+          busy={chat.busy}
+          disabled={!chat.agent || connection === 'offline'}
+        />
+      </div>
 
       {chat.agent && (
         <TraceInspector

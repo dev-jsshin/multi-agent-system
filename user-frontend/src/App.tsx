@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { AppHeader } from './components/AppHeader'
 import { IconRail } from './components/IconRail'
 import { AgentsSection } from './sections/AgentsSection'
 import { AnalyticsSection } from './sections/AnalyticsSection'
@@ -39,20 +40,23 @@ function Protected() {
     <ChatProvider>
       <div className="flex h-full w-full bg-[var(--color-canvas)]">
         <IconRail />
-        <div className="flex-1 min-w-0">
-          <Routes>
-            <Route path="/" element={<HomeSection />} />
-            <Route path="/chat" element={<ChatSection />} />
-            <Route path="/workflows" element={<WorkflowsSection />} />
-            <Route path="/workflows/:name" element={<WorkflowDetail />} />
-            <Route path="/agents" element={<AgentsSection />} />
-            <Route path="/agents/:name" element={<AgentDetail />} />
-            <Route path="/tools" element={<ToolsSection />} />
-            <Route path="/knowledge" element={<KnowledgeSection />} />
-            <Route path="/runs" element={<RunsSection />} />
-            <Route path="/analytics" element={<AnalyticsSection />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <AppHeader />
+          <div className="min-h-0 flex-1">
+            <Routes>
+              <Route path="/" element={<HomeSection />} />
+              <Route path="/chat" element={<ChatSection />} />
+              <Route path="/workflows" element={<WorkflowsSection />} />
+              <Route path="/workflows/:name" element={<WorkflowDetail />} />
+              <Route path="/agents" element={<AgentsSection />} />
+              <Route path="/agents/:name" element={<AgentDetail />} />
+              <Route path="/tools" element={<ToolsSection />} />
+              <Route path="/knowledge" element={<KnowledgeSection />} />
+              <Route path="/runs" element={<RunsSection />} />
+              <Route path="/analytics" element={<AnalyticsSection />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
         </div>
       </div>
     </ChatProvider>
