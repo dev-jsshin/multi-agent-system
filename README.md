@@ -10,7 +10,7 @@
 
 ## Layout
 
-모노레포. `backend/` 와 `frontend/` 는 IDE에서 각자 자기 폴더만 열어 작업한다.
+모노레포. `backend/` / `user-frontend/` / `admin-frontend/` 는 IDE에서 각자 자기 폴더만 열어 작업한다.
 
 ```
 multi-agent-system/
@@ -33,14 +33,16 @@ multi-agent-system/
     workflows/              워크플로우 정의 (YAML DAG, leaf 에이전트 조합) — built-in
     config/
       llm.yaml              LLM 프로바이더 / 모델 카탈로그
-  frontend/                 ← VSCode 등으로 이 폴더를 연다
+  user-frontend/            ← 일반 사용자용 — 채팅 + 카탈로그 조회 (read-only)
     package.json
     vite.config.ts          dev 서버 + /api → :8000 프록시
     src/
       App.tsx               레이아웃 (사이드바 + 메인)
-      api/                  /health, /chat (POST + SSE) 클라이언트
+      api/                  auth / chat / threads 클라이언트
       hooks/                useAgents, useChat
       components/           Sidebar / TopBar / MessageList / Composer 등
+  admin-frontend/           ← 관리자용 — 에이전트/MCP/워크플로우/사용자 관리
+    src/                    Phase 4 Stage 1
 ```
 
 ## Quickstart

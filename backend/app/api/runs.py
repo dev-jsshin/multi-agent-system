@@ -6,11 +6,12 @@ during the chat stream by `app.persistence.RunRecorder`.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.auth import require_auth
 from app.persistence import get_run, list_runs
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 @router.get("/runs")

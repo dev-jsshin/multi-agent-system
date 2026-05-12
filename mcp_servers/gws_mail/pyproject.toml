@@ -1,0 +1,15 @@
+[project]
+name = "gws-mail"
+version = "0.1.0"
+description = "MCP server for Gmail (검색·읽기·라벨·답장·발송)"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp[cli]>=1.2.0",
+    "google-api-python-client>=2.150.0",
+    "google-auth-oauthlib>=1.2.0",
+    "google-auth-httplib2>=0.2.0",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.ruff]
+line-length = 100

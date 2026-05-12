@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, Field
 
 from app.agent_core import get_runner
+from app.auth import require_auth
 from app.persistence import (
     ThreadInfo,
     delete_thread,
@@ -23,7 +24,7 @@ from app.persistence import (
     rename_thread,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 @router.get("/threads")

@@ -6,4 +6,5 @@ prompt: prompt.md
 delegates_to:
   - scheduler
   - drive_keeper
-description: 회의실/일정은 scheduler, Drive 파일 작업은 drive_keeper 로 라우팅하는 Google Workspace 통합 비서.
+  - mail_handler
+description: 회의실/일정은 scheduler, Drive 파일 작업은 drive_keeper, 메일은 mail_handler 로 라우팅하는 Google Workspace 통합 비서.

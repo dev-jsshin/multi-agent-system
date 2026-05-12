@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.agent_core import load_agents
-from app.auth import require_admin
+from app.auth import require_admin, require_auth
 from app.mcp.manager import (  # noqa: PLC2701 — internal access ok in same package
     _errors,
     _tools_by_server,
@@ -28,7 +28,7 @@ from app.persistence import (
     upsert_custom_mcp_server,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 # ───────── request models ─────────

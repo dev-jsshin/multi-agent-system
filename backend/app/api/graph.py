@@ -6,12 +6,13 @@ internals.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.agent_core import load_agents
+from app.auth import require_auth
 from app.workflow import load_workflows
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 START = "__start__"
 END = "__end__"

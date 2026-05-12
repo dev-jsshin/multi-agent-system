@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.agent_core import load_agents, load_agents_async
-from app.auth import require_admin
+from app.auth import require_admin, require_auth
 from app.persistence import (
     delete_custom_agent,
     list_custom_agents,
@@ -27,7 +27,7 @@ from app.persistence import (
 )
 from app.workflow import load_workflows
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 # ───────── request models ─────────

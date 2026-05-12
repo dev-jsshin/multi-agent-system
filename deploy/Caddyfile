@@ -6,7 +6,7 @@
 # 적용 전 아래 3개 placeholder 를 환경에 맞게 치환하세요:
 #
 #   HOST_IP         플랫폼을 노출할 사내 IP (예: 10.0.0.10)
-#   FRONTEND_DIST   frontend/dist 의 절대경로
+#   FRONTEND_DIST   user-frontend/dist 의 절대경로
 #   BACKEND_PORT    uvicorn 포트 (기본 8000)
 #
 # 또는 README 의 sed 명령으로 한 번에 치환된 Caddyfile.local 생성.

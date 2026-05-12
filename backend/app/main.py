@@ -6,6 +6,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.agent_core import load_agents, load_agents_async
 from app.api.agents import router as agents_router
+from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.graph import router as graph_router
 from app.api.knowledge import router as knowledge_router
@@ -13,6 +14,7 @@ from app.api.mcp import router as mcp_router
 from app.api.runs import router as runs_router
 from app.api.threads import router as threads_router
 from app.api.workflows import router as workflows_router
+from app.auth import bootstrap_admin
 from app.graph import set_checkpointer
 from app.knowledge import init_knowledge
 from app.llm import load_registry
@@ -46,6 +48,7 @@ async def lifespan(_: FastAPI):
         await init_runs()
         await init_knowledge()
         await init_catalog()
+        await bootstrap_admin()
 
         # Warm in-process registry caches with the YAML+DB merge before
         # any request is served (and before MCP startup needs to read the
@@ -62,6 +65,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Multi-Agent System", lifespan=lifespan)
+app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(graph_router)
 app.include_router(threads_router)

@@ -20,14 +20,15 @@ import json
 import uuid
 from typing import AsyncIterator
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent_core import get_runner, load_agents
+from app.auth import require_auth
 from app.persistence import RunRecorder, new_run_id, upsert_thread
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 # Internal LangGraph node names that should never surface to the client.
 # `agent` and `tools` are emitted by `create_react_agent`'s prebuilt graph;

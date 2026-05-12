@@ -5,10 +5,11 @@ per-base document upload, deletion, and search-test endpoints.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from app.agent_core import load_agents
+from app.auth import require_auth
 from app.knowledge import (
     add_document,
     delete_document,
@@ -19,7 +20,7 @@ from app.knowledge import (
     stats_for,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 class SearchRequest(BaseModel):

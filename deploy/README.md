@@ -9,7 +9,7 @@
    │ HTTPS :443
    ▼
 [Caddy reverse proxy]  ── /api/*   ──►  127.0.0.1:8000  (uvicorn, HTTP)
-                       └─ 그 외     ──►  frontend/dist  (정적 빌드)
+                       └─ 그 외     ──►  user-frontend/dist  (정적 빌드)
 ```
 
 같은 origin (https://HOST_IP/) 으로 frontend + API 가 다 묶이므로 CORS / cookie 문제 없음, SSE 도 일반 fetch 처리.
@@ -37,10 +37,10 @@ dnf install 'dnf-command(copr)' && dnf copr enable @caddy/caddy && dnf install c
 ### Frontend 빌드
 
 ```bash
-cd frontend
+cd user-frontend
 npm install
 npm run build
-# → frontend/dist/ 생성
+# → user-frontend/dist/ 생성
 ```
 
 ### Backend 운영 모드 실행
@@ -61,7 +61,7 @@ ADMIN_TOKEN=... GOOGLE_API_KEY=... uv run uvicorn app.main:app --host 127.0.0.1 
 | placeholder | 의미 | 예 |
 |---|---|---|
 | `HOST_IP` | 노출할 사내 IP | `10.0.0.10` |
-| `FRONTEND_DIST` | 빌드 산출물 절대경로 | `/Users/.../multi-agent-system/frontend/dist` |
+| `FRONTEND_DIST` | 빌드 산출물 절대경로 | `/Users/.../multi-agent-system/user-frontend/dist` |
 | `BACKEND_PORT` | uvicorn 포트 | `8000` |
 
 한 줄 sed:
@@ -69,7 +69,7 @@ ADMIN_TOKEN=... GOOGLE_API_KEY=... uv run uvicorn app.main:app --host 127.0.0.1 
 ```bash
 cd deploy
 sed -e 's|HOST_IP|10.0.0.10|g' \
-    -e 's|FRONTEND_DIST|/abs/path/to/frontend/dist|g' \
+    -e 's|FRONTEND_DIST|/abs/path/to/user-frontend/dist|g' \
     -e 's|BACKEND_PORT|8000|g' \
     Caddyfile > Caddyfile.local
 ```
