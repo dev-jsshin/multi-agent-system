@@ -152,7 +152,7 @@ export function HomeSection() {
                       state={{ targetAgent: a.name }}
                       className="group flex items-start gap-2.5 rounded-md border border-[var(--color-line)] bg-[var(--color-canvas)] p-2.5 transition-all hover:-translate-y-0.5 hover:border-[var(--color-brand)]/40 hover:shadow-card-hover"
                     >
-                      <Avatar name={a.name} role="agent" size="sm" />
+                      <Avatar name={a.name} role="agent" size="sm" kind={a.kind} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-[12px] font-bold text-[var(--color-ink)]">

@@ -23,6 +23,7 @@ from app.persistence.threads import (
     get_thread,
     init_threads,
     list_threads,
+    rename_thread,
     upsert_thread,
 )
 
@@ -44,6 +45,7 @@ __all__ = [
     "list_runs",
     "list_threads",
     "new_run_id",
+    "rename_thread",
     "upsert_custom_agent",
     "upsert_custom_mcp_server",
     "upsert_custom_workflow",

@@ -1,5 +1,0 @@
-name: chat_agent
-model: gemini-pro
-temperature: 0.7
-prompt: prompt.md
-description: General-purpose conversational assistant for verifying memory and demoing the platform.

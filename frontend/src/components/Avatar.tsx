@@ -1,9 +1,16 @@
 import { cn } from '@/lib/cn'
+import { runnableIcon, type RunnableKind } from '@/lib/runnable-icons'
 
 interface AvatarProps {
   name: string
   role: 'user' | 'agent'
   size?: 'xs' | 'sm' | 'md' | 'lg'
+  /**
+   * For agent avatars — drives icon choice via `runnable-icons`.
+   * 생략 시 'agent' 로 가정 (워커 fallback). Supervisor/orchestrator/workflow 도
+   * 적절한 아이콘을 받기 위해 가능하면 전달.
+   */
+  kind?: RunnableKind
 }
 
 /**
@@ -40,15 +47,31 @@ function initialsOf(name: string): string {
   return (parts[0]![0]! + parts[1]![0]!).toUpperCase()
 }
 
-export function Avatar({ name, role, size = 'md' }: AvatarProps) {
+export function Avatar({ name, role, size = 'md', kind = 'agent' }: AvatarProps) {
   const dim =
     size === 'xs'
-      ? 'h-6 w-6 text-[9.5px]'
+      ? 'h-6 w-6'
       : size === 'sm'
-        ? 'h-7 w-7 text-[10.5px]'
+        ? 'h-7 w-7'
         : size === 'lg'
-          ? 'h-12 w-12 text-[15px] rounded-lg'
-          : 'h-9 w-9 text-[12px]'
+          ? 'h-12 w-12 rounded-lg'
+          : 'h-9 w-9'
+  const textCls =
+    size === 'xs'
+      ? 'text-[9.5px]'
+      : size === 'sm'
+        ? 'text-[10.5px]'
+        : size === 'lg'
+          ? 'text-[15px]'
+          : 'text-[12px]'
+  const iconSize =
+    size === 'xs'
+      ? 'h-3 w-3'
+      : size === 'sm'
+        ? 'h-3.5 w-3.5'
+        : size === 'lg'
+          ? 'h-5.5 w-5.5'
+          : 'h-4 w-4'
 
   if (role === 'user') {
     return (
@@ -58,6 +81,7 @@ export function Avatar({ name, role, size = 'md' }: AvatarProps) {
           'bg-[var(--color-ink)] text-[var(--color-canvas)]',
           'flex-shrink-0',
           dim,
+          textCls,
         )}
       >
         {initialsOf(name)}
@@ -66,16 +90,18 @@ export function Avatar({ name, role, size = 'md' }: AvatarProps) {
   }
 
   const palette = agentPalette[hash(name) % agentPalette.length]!
+  const Icon = runnableIcon(name, kind)
   return (
     <div
       className={cn(
-        'grid place-items-center rounded-md font-bold tracking-tight',
+        'grid place-items-center rounded-md',
         'flex-shrink-0',
         dim,
       )}
       style={{ background: palette.bg, color: palette.fg }}
+      title={name}
     >
-      {initialsOf(name)}
+      <Icon className={cn(iconSize, 'stroke-[1.75]')} />
     </div>
   )
 }

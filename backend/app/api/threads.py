@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from pydantic import BaseModel, Field
 
 from app.agent_core import get_runner
 from app.persistence import (
@@ -19,6 +20,7 @@ from app.persistence import (
     delete_thread,
     get_thread,
     list_threads,
+    rename_thread,
 )
 
 router = APIRouter()
@@ -48,6 +50,19 @@ async def detail_endpoint(thread_id: str) -> dict[str, Any]:
     }
 
 
+class RenameRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
+@router.patch("/threads/{thread_id}")
+async def rename_endpoint(thread_id: str, body: RenameRequest) -> dict[str, str]:
+    """제목 변경. first_message (preview) 는 건드리지 않음."""
+    ok = await rename_thread(thread_id, body.title)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
+    return {"status": "renamed", "id": thread_id, "title": body.title.strip()}
+
+
 @router.delete("/threads/{thread_id}")
 async def delete_endpoint(thread_id: str) -> dict[str, str]:
     info = await get_thread(thread_id)
@@ -71,6 +86,7 @@ def _serialize_info(info: ThreadInfo) -> dict[str, Any]:
         "id": info.id,
         "agent": info.agent,
         "title": info.title,
+        "first_message": info.first_message,
         "created_at": info.created_at,
         "updated_at": info.updated_at,
         "message_count": info.message_count,

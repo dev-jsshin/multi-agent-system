@@ -178,7 +178,7 @@ function AgentRow({
           className="contents"
           aria-label={`${info.name} 상세`}
         >
-          <Avatar name={info.name} role="agent" size="md" />
+          <Avatar name={info.name} role="agent" size="lg" kind={info.kind} />
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -195,7 +195,10 @@ function AgentRow({
               )}
             </div>
             {info.description && (
-              <p className={cn('break-keep mt-1 line-clamp-1', TYPE.rowDesc)}>
+              <p
+                className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}
+                title={info.description}
+              >
                 {info.description}
               </p>
             )}

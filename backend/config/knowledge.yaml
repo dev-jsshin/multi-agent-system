@@ -4,18 +4,8 @@
 # Agents declare which bases they can read via `knowledge: [<name>, ...]`
 # in their config.yaml; the corresponding `search_<name>` tools are then
 # auto-injected at agent-compile time.
+#
+# 현재는 등록된 베이스 없음 — 새로 추가하면 어드민 UI 의 /knowledge 에서
+# 문서 업로드 가능.
 
-bases:
-  product_docs:
-    description: 제품 문서 / FAQ / 사용 가이드. 사용자 질문에 대한 사실 기반 답변이 필요할 때 검색
-    embedding_model: gemini-embedding-001
-    chunk_chars: 600
-    chunk_overlap: 80
-    search_k: 4
-
-  team_wiki:
-    description: 팀 내부 위키 / 회의록 / 결정 기록. 사내 정책·이력·맥락이 필요할 때 검색
-    embedding_model: gemini-embedding-001
-    chunk_chars: 600
-    chunk_overlap: 80
-    search_k: 4
+bases: {}

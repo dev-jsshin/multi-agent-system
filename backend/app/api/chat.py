@@ -67,10 +67,10 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
     )
 
     async def event_stream() -> AsyncIterator[dict]:
-        yield {"event": "thread", "data": req.thread_id}
-        yield {"event": "run", "data": run_id}
-        # Persist thread metadata + run header up-front so the sidebar
-        # and runs page populate the moment the user hits send.
+        # 사이드바가 새 대화를 즉시 보여주도록 thread/run DB 행을 SSE 첫 이벤트
+        # 전에 commit. 이 순서를 뒤집으면 클라이언트가 thread id 받자마자
+        # GET /threads 를 호출했을 때 행이 아직 없어서 새 대화가 누락됨
+        # (다른 항목 클릭 후 refresh 해야 보이는 증상).
         try:
             await upsert_thread(
                 thread_id=req.thread_id,
@@ -80,6 +80,9 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
         except Exception:  # noqa: BLE001
             pass
         await recorder.begin()
+
+        yield {"event": "thread", "data": req.thread_id}
+        yield {"event": "run", "data": run_id}
 
         current_leaf: str | None = None
         last_entered_node: str | None = None

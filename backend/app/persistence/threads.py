@@ -26,6 +26,7 @@ class ThreadInfo(BaseModel):
     id: str
     agent: str
     title: str
+    first_message: str
     created_at: float
     updated_at: float
     message_count: int
@@ -36,7 +37,12 @@ def _ensure_dir() -> None:
 
 
 async def init_threads() -> None:
-    """Create the `threads` table on app startup. Idempotent."""
+    """Create the `threads` table on app startup. Idempotent.
+
+    first_message 컬럼은 첫 사용자 메시지를 영구 보존 (사이드바 hover preview 용).
+    title 은 사용자가 rename 가능하므로 first_message 와 분리. 기존 row 는
+    title 값으로 backfill — 어차피 초기 title 은 첫 메시지였음.
+    """
     _ensure_dir()
     async with aiosqlite.connect(DB_PATH) as conn:
         await conn.executescript(
@@ -53,6 +59,17 @@ async def init_threads() -> None:
                 ON threads(updated_at DESC);
             """
         )
+        # Migration: add first_message column on first run after upgrade.
+        # SQLite 에 IF NOT EXISTS column 이 없어서 PRAGMA 로 확인 후 ALTER.
+        cur = await conn.execute("PRAGMA table_info(threads)")
+        cols = {row[1] for row in await cur.fetchall()}
+        if "first_message" not in cols:
+            await conn.execute(
+                "ALTER TABLE threads ADD COLUMN first_message TEXT NOT NULL DEFAULT ''"
+            )
+            await conn.execute(
+                "UPDATE threads SET first_message = title WHERE first_message = ''"
+            )
         await conn.commit()
 
 
@@ -91,13 +108,27 @@ async def upsert_thread(
         else:
             await conn.execute(
                 """
-                INSERT INTO threads (id, agent, title, created_at, updated_at, message_count)
-                VALUES (?, ?, ?, ?, ?, 1)
+                INSERT INTO threads (id, agent, title, first_message,
+                                     created_at, updated_at, message_count)
+                VALUES (?, ?, ?, ?, ?, ?, 1)
                 """,
-                (thread_id, agent, title, now, now),
+                (thread_id, agent, title, title, now, now),
             )
         await conn.commit()
     return not existed
+
+
+async def rename_thread(thread_id: str, new_title: str) -> bool:
+    """Update thread title. first_message 는 건드리지 않음 (preview 보존)."""
+    _ensure_dir()
+    trimmed = _trim_title(new_title)
+    async with aiosqlite.connect(DB_PATH) as conn:
+        cur = await conn.execute(
+            "UPDATE threads SET title = ? WHERE id = ?",
+            (trimmed, thread_id),
+        )
+        await conn.commit()
+        return cur.rowcount > 0
 
 
 async def list_threads(*, limit: int = 50) -> list[ThreadInfo]:
@@ -106,7 +137,7 @@ async def list_threads(*, limit: int = 50) -> list[ThreadInfo]:
         conn.row_factory = aiosqlite.Row
         cur = await conn.execute(
             """
-            SELECT id, agent, title, created_at, updated_at, message_count
+            SELECT id, agent, title, first_message, created_at, updated_at, message_count
             FROM threads
             ORDER BY updated_at DESC
             LIMIT ?
@@ -123,7 +154,7 @@ async def get_thread(thread_id: str) -> ThreadInfo | None:
         conn.row_factory = aiosqlite.Row
         cur = await conn.execute(
             """
-            SELECT id, agent, title, created_at, updated_at, message_count
+            SELECT id, agent, title, first_message, created_at, updated_at, message_count
             FROM threads WHERE id = ?
             """,
             (thread_id,),

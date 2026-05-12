@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, GitBranch, Workflow as WorkflowIcon } from 'lucide-react'
+import { runnableIcon } from '@/lib/runnable-icons'
 import {
   EmptyHero,
   FilterTabs,
@@ -119,7 +120,7 @@ function isBranching(info: OrchestrationItem): boolean {
 
 function OrchestrationRow({ info }: { info: OrchestrationItem }) {
   const branching = isBranching(info)
-  const Icon = branching ? GitBranch : WorkflowIcon
+  const Icon = runnableIcon(info.name, info.kind)
 
   return (
     <li className="group border-t border-[var(--color-line)] first:border-t-0">
@@ -131,13 +132,14 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
         <div className="flex min-w-0 items-start gap-3">
           <span
             className={cn(
-              'mt-0.5 grid h-9 w-9 flex-shrink-0 place-items-center rounded-md',
+              'mt-0.5 grid h-12 w-12 flex-shrink-0 place-items-center rounded-lg',
               branching
                 ? 'bg-[var(--color-brand)] text-white shadow-brand-glow'
                 : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]',
             )}
+            title={info.name}
           >
-            <Icon className="h-4 w-4 stroke-[1.75]" />
+            <Icon className="h-5 w-5 stroke-[1.75]" />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -156,7 +158,10 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
               )}
             </div>
             {info.description && (
-              <p className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}>
+              <p
+                className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}
+                title={info.description}
+              >
                 {info.description}
               </p>
             )}

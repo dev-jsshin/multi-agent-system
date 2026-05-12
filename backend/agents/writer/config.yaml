@@ -1,6 +1,0 @@
-name: writer
-kind: agent
-model: gemini-pro
-temperature: 0.7
-prompt: prompt.md
-description: 글 작성, 리라이팅, 번역, 톤 조정 전문 에이전트.

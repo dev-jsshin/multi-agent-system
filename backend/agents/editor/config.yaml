@@ -1,6 +1,0 @@
-name: editor
-kind: agent
-model: gemini-pro
-temperature: 0.3
-prompt: prompt.md
-description: 다른 에이전트의 결과물을 검토·교정하고 부족한 점을 짚어 다시 작업하도록 피드백합니다.

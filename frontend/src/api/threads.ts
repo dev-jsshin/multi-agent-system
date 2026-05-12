@@ -22,3 +22,12 @@ export async function deleteThread(id: string): Promise<void> {
   })
   if (!r.ok) throw new Error(`thread delete failed: ${r.status}`)
 }
+
+export async function renameThread(id: string, title: string): Promise<void> {
+  const r = await fetch(`/api/threads/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!r.ok) throw new Error(`thread rename failed: ${r.status}`)
+}

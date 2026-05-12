@@ -63,6 +63,8 @@ export interface ThreadSummary {
   id: string
   agent: string
   title: string
+  /** 첫 사용자 메시지 — title 이 사용자에 의해 rename 되어도 보존됨. preview tooltip 용. */
+  first_message: string
   created_at: number
   updated_at: number
   message_count: number

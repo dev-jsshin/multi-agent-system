@@ -1,39 +1,47 @@
 import { useEffect, useRef } from 'react'
-import { Code2, Lightbulb, MessageSquare, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Message } from './Message'
-import type { ChatMessage } from '@/types'
+import type { OrchestrationItem } from '@/lib/catalog'
+import { runnableIcon, type RunnableKind } from '@/lib/runnable-icons'
+import type { AgentInfo, ChatMessage } from '@/types'
 
 interface MessageListProps {
   messages: ChatMessage[]
   agent: string | null
+  agents: AgentInfo[]
+  orchestrations: OrchestrationItem[]
+  onSelectAgent: (name: string) => void
   onPromptClick: (prompt: string) => void
 }
 
-const examplePrompts = [
-  {
-    icon: MessageSquare,
-    title: '이름 브레인스토밍',
-    text: '에이전트 워크플로우를 시각화하는 SaaS 제품의 고유한 이름 10개를 함께 브레인스토밍해줘.',
-  },
-  {
-    icon: Code2,
-    title: '함수 작성',
-    text: 'fetch 응답에서 SSE 스트림을 파싱하고 이벤트를 yield하는 Python async generator 함수를 작성해줘.',
-  },
-  {
-    icon: Lightbulb,
-    title: '개념 설명',
-    text: 'LangGraph 상태 머신을 설명해줘. 파이썬 기본은 알지만 그래프 런타임을 다뤄본 적은 없어.',
-  },
-  {
-    icon: Sparkles,
-    title: '메모리 테스트',
-    text: '내 이름은 알렉스고 에이전트 플랫폼을 만들고 있어. 기억해둬 — 다음 메시지에서 퀴즈 낼게.',
-  },
-] as const
+// 에이전트별 quick-start prompts. 향후 agents/<name>/config.yaml 의
+// example_prompts 필드로 옮기면 데이터-driven 으로 확장 가능 — 지금은 인라인 맵.
+const PROMPTS_BY_AGENT: Record<string, string[]> = {
+  workspace_assistant: [
+    '내일 오후 4시에 30분 회의 잡아줘',
+    '6개월 안 건든 내 PDF 보여줘',
+    '이번 주 일정 정리해줘',
+  ],
+  scheduler: [
+    '내일 오후 4시에 30분 회의 잡아줘',
+    '이번 주 일정 보여줘',
+    '회의실 비어있는 시간 찾아줘',
+  ],
+  drive_keeper: [
+    '6개월 안 건든 내 파일 보여줘',
+    '공유드라이브 목록 보여줘',
+    '휴지통에 뭐 있어?',
+  ],
+}
 
-export function MessageList({ messages, agent, onPromptClick }: MessageListProps) {
+export function MessageList({
+  messages,
+  agent,
+  agents,
+  orchestrations,
+  onPromptClick,
+}: MessageListProps) {
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -41,7 +49,14 @@ export function MessageList({ messages, agent, onPromptClick }: MessageListProps
   }, [messages])
 
   if (messages.length === 0) {
-    return <Empty agent={agent} onPromptClick={onPromptClick} />
+    return (
+      <Empty
+        agent={agent}
+        agents={agents}
+        orchestrations={orchestrations}
+        onPromptClick={onPromptClick}
+      />
+    )
   }
 
   return (
@@ -56,71 +71,90 @@ export function MessageList({ messages, agent, onPromptClick }: MessageListProps
 
 function Empty({
   agent,
+  agents,
+  orchestrations,
   onPromptClick,
 }: {
   agent: string | null
+  agents: AgentInfo[]
+  orchestrations: OrchestrationItem[]
   onPromptClick: (p: string) => void
 }) {
   const greeting = useGreeting()
+  const prompts = (agent && PROMPTS_BY_AGENT[agent]) || []
+
+  // 현재 선택된 runnable 의 metadata — 인사 옆에 어떤 도구로 시작할지 보여줌.
+  const currentAgent = agent ? agents.find((a) => a.name === agent) : null
+  const currentOrch = agent ? orchestrations.find((o) => o.name === agent) : null
+  const currentName = currentAgent?.name ?? currentOrch?.name ?? agent
+  const currentDesc = currentAgent?.description ?? currentOrch?.description ?? null
+  const currentKind: RunnableKind | null =
+    currentAgent?.kind ?? currentOrch?.kind ?? null
+  const Icon = currentName && currentKind ? runnableIcon(currentName, currentKind) : null
+
   return (
     <div className="relative h-full w-full">
       <div className="hero-glow" aria-hidden="true" />
-      <div className="relative mx-auto flex h-full w-full max-w-3xl flex-col items-start justify-center gap-9 px-6 py-12">
-        <div className="space-y-3">
+      <div className="relative mx-auto flex h-full w-full max-w-3xl flex-col justify-center gap-7 px-6 py-12">
+        <header className="space-y-3">
           <span
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full',
               'border border-[var(--color-line)] bg-[var(--color-surface)] px-2.5 py-1',
-              'text-[11px] font-semibold text-[var(--color-brand-ink)]',
+              'text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--color-brand-ink)]',
               'shadow-card',
             )}
           >
             <Sparkles className="h-3 w-3 stroke-[2.25] text-[var(--color-brand)]" />
-            준비됐습니다
+            새 대화
           </span>
-          <h1 className="break-keep text-[42px] font-bold leading-[1.08] tracking-[-0.022em] text-[var(--color-ink)]">
+          <h1 className="break-keep text-[30px] font-bold leading-[1.1] tracking-[-0.018em] text-[var(--color-ink)]">
             {greeting}
             <span className="text-[var(--color-brand)]">.</span>
           </h1>
-          <p className="break-keep max-w-lg text-[14.5px] leading-[1.65] text-[var(--color-ink-soft)]">
-            <span className="font-semibold text-[var(--color-ink)]">{agent ?? '—'}</span>
-            {' '}와 대화 중입니다. 멀티턴 컨텍스트는 프로세스 메모리에 보관되며 현재 스레드에 묶입니다.
-          </p>
-        </div>
+          {currentName && Icon && (
+            <div className="flex items-start gap-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-3.5 shadow-card">
+              <div className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-md bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]">
+                <Icon className="h-4 w-4 stroke-[1.75]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold tracking-tight text-[var(--color-ink)]">
+                  {currentName}
+                </div>
+                <p
+                  className="break-keep mt-0.5 text-[12px] leading-[1.55] text-[var(--color-ink-soft)]"
+                  title={currentDesc ?? ''}
+                >
+                  {currentDesc ?? '왼쪽 카탈로그에서 다른 워크플로우/에이전트를 선택할 수 있어요.'}
+                </p>
+              </div>
+            </div>
+          )}
+        </header>
 
-        <div className="grid w-full max-w-2xl grid-cols-1 gap-2.5 stagger sm:grid-cols-2">
-          {examplePrompts.map((p) => (
-            <button
-              key={p.title}
-              onClick={() => onPromptClick(p.text)}
-              className={cn(
-                'group flex items-start gap-3 rounded-lg border border-[var(--color-line)]',
-                'bg-[var(--color-surface)] p-3.5 text-left shadow-card',
-                'transition-all duration-150',
-                'hover:-translate-y-0.5 hover:border-[var(--color-brand)]/50 hover:shadow-card-hover',
-              )}
-            >
-              <div
-                className={cn(
-                  'grid h-8 w-8 flex-shrink-0 place-items-center rounded-md',
-                  'bg-[var(--color-brand-soft)] text-[var(--color-brand)]',
-                  'transition-colors duration-150',
-                  'group-hover:bg-[var(--color-brand)] group-hover:text-white',
-                )}
-              >
-                <p.icon className="h-3.5 w-3.5 stroke-[1.75]" />
-              </div>
-              <div className="min-w-0">
-                <div className="break-keep text-[13px] font-bold tracking-tight text-[var(--color-ink)]">
-                  {p.title}
-                </div>
-                <div className="break-keep mt-0.5 line-clamp-2 text-[12px] leading-[1.55] text-[var(--color-ink-faint)]">
-                  {p.text}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
+        {prompts.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--color-ink-faint)]">
+              예시로 시작
+            </div>
+            <div className="flex flex-wrap gap-2 stagger">
+              {prompts.map((p) => (
+                <button
+                  key={p}
+                  onClick={() => onPromptClick(p)}
+                  className={cn(
+                    'break-keep rounded-full border border-[var(--color-line)]',
+                    'bg-[var(--color-surface)] px-3 py-1.5 text-[12px] text-[var(--color-ink-soft)]',
+                    'shadow-card transition-all duration-150',
+                    'hover:-translate-y-0.5 hover:border-[var(--color-brand)]/45 hover:text-[var(--color-ink)] hover:shadow-card-hover',
+                  )}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   )

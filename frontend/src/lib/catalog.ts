@@ -58,13 +58,11 @@ export function singleAgents(health: HealthResponse | null): AgentInfo[] {
 }
 
 /**
- * Single agents that are NOT reachable only through a supervisor.
- * Used by the chat agent picker + home preview — what makes sense to
- * chat with directly. (Delegate-only workers like `researcher` should
- * be invoked via their supervisor, not chosen as a stand-alone target.)
+ * Single agents exposed to the chat picker + home preview.
+ * 슈퍼바이저는 별도 그룹 (orchestrations) 으로 표시되니 단일 워커만 추림.
+ * 슈퍼바이저의 delegates 라도 사용자가 직접 호출하고 싶을 수 있으므로 가리지 않음 —
+ * 라우터에 맡길지 / 워커를 직접 부를지는 사용자 선택.
  */
 export function publicSingleAgents(health: HealthResponse | null): AgentInfo[] {
-  const all = health?.agents ?? []
-  const delegated = new Set(all.flatMap((a) => a.delegates_to ?? []))
-  return all.filter((a) => a.kind === 'agent' && !delegated.has(a.name))
+  return (health?.agents ?? []).filter((a) => a.kind === 'agent')
 }

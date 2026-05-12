@@ -6,7 +6,7 @@ import { MessageList } from '@/components/MessageList'
 import { SectionShell } from '@/components/SectionShell'
 import { TopBar } from '@/components/TopBar'
 import { TraceInspector } from '@/components/TraceInspector'
-import { deleteThread, fetchThreadDetail } from '@/api/threads'
+import { deleteThread, fetchThreadDetail, renameThread } from '@/api/threads'
 import { useAgents } from '@/hooks/useAgents'
 import { useThreads } from '@/hooks/useThreads'
 import { buildOrchestrations, publicSingleAgents } from '@/lib/catalog'
@@ -17,7 +17,6 @@ export function ChatSection() {
   const { threads, loading: threadsLoading, refresh: refreshThreads } = useThreads()
   const chat = useChatStore()
   const [draft, setDraft] = useState('')
-  const [showInspector, setShowInspector] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -49,9 +48,15 @@ export function ChatSection() {
   }, [chat, visibleAgents, orchestrations])
 
   // Reflect new threads in the sidebar list immediately.
+  // threadId 가 처음 붙는 순간 + 스트리밍이 끝나는 순간 둘 다 refresh —
+  // 백엔드 DB commit 과 SSE 이벤트 emit 순서가 어긋나도 사이드바가 새 대화를
+  // 놓치지 않도록.
   useEffect(() => {
     if (chat.threadId) void refreshThreads()
   }, [chat.threadId, refreshThreads])
+  useEffect(() => {
+    if (!chat.busy && chat.threadId) void refreshThreads()
+  }, [chat.busy, chat.threadId, refreshThreads])
 
   // ⌘/Ctrl + N starts a fresh draft (background streams stay alive).
   useEffect(() => {
@@ -98,6 +103,15 @@ export function ChatSection() {
     }
   }
 
+  const handleRenameThread = async (id: string, title: string) => {
+    try {
+      await renameThread(id, title)
+      await refreshThreads()
+    } catch (e) {
+      console.error('thread rename failed', e)
+    }
+  }
+
   const handleSend = () => {
     const text = draft
     setDraft('')
@@ -113,32 +127,29 @@ export function ChatSection() {
             threadsLoading={threadsLoading}
             threadId={chat.threadId}
             agent={chat.agent}
+            agents={visibleAgents}
+            orchestrations={orchestrations}
             connection={connection}
             health={health}
             onNewConversation={handleNewConversation}
             onSelectThread={handleSelectThread}
             onDeleteThread={handleDeleteThread}
+            onRenameThread={handleRenameThread}
+            onSelectAgent={handleSelectAgent}
             isThreadStreaming={chat.isStreaming}
           />
         }
         main={
           <>
-            <TopBar
-              agent={chat.agent}
-              agents={visibleAgents}
-              orchestrations={orchestrations}
-              threadId={chat.threadId}
-              busy={chat.busy}
-              onSelectAgent={handleSelectAgent}
-              onStop={chat.stop}
-              inspectorOpen={showInspector}
-              onToggleInspector={() => setShowInspector((v) => !v)}
-            />
+            <TopBar threadId={chat.threadId} busy={chat.busy} onStop={chat.stop} />
 
             <div className="flex-1 overflow-y-auto scrollbar-thin">
               <MessageList
                 messages={chat.messages}
                 agent={chat.agent}
+                agents={visibleAgents}
+                orchestrations={orchestrations}
+                onSelectAgent={handleSelectAgent}
                 onPromptClick={setDraft}
               />
             </div>
@@ -156,12 +167,11 @@ export function ChatSection() {
         }
       />
 
-      {showInspector && chat.agent && (
+      {chat.agent && (
         <TraceInspector
           runnable={chat.agent}
           activeNode={chat.activeNode}
           busy={chat.busy}
-          onClose={() => setShowInspector(false)}
         />
       )}
     </div>
