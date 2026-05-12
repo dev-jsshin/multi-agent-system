@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronRight, GitBranch, Workflow as WorkflowIcon } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { GitBranch, Info, MessagesSquare, Workflow as WorkflowIcon } from 'lucide-react'
 import { runnableIcon } from '@/lib/runnable-icons'
 import {
   EmptyHero,
@@ -119,14 +119,25 @@ function isBranching(info: OrchestrationItem): boolean {
 }
 
 function OrchestrationRow({ info }: { info: OrchestrationItem }) {
+  const navigate = useNavigate()
   const branching = isBranching(info)
   const Icon = runnableIcon(info.name, info.kind)
 
+  const enterChat = () => navigate('/chat', { state: { targetAgent: info.name } })
+
   return (
     <li className="group border-t border-[var(--color-line)] first:border-t-0">
-      <Link
-        to={`/workflows/${encodeURIComponent(info.name)}`}
-        className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]/60 sm:grid sm:grid-cols-[minmax(0,360px)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-6 sm:gap-y-0"
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={enterChat}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            enterChat()
+          }
+        }}
+        className="flex cursor-pointer flex-col gap-3 px-5 py-4 transition-colors hover:bg-[var(--color-mute)]/60 sm:grid sm:grid-cols-[minmax(0,360px)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-6 sm:gap-y-0"
       >
         {/* Identity */}
         <div className="flex min-w-0 items-start gap-3">
@@ -174,14 +185,31 @@ function OrchestrationRow({ info }: { info: OrchestrationItem }) {
         </div>
 
         {/* Affordance */}
-        <div className="hidden flex-shrink-0 items-center gap-2 sm:flex">
+        <div className="flex flex-shrink-0 items-center gap-2">
           <span className="font-mono tabular-nums text-[11px] text-[var(--color-ink-faint)]">
             {info.nodes.length}
             <span className="ml-0.5 text-[10px] uppercase tracking-[0.06em]">노드</span>
           </span>
-          <ChevronRight className="h-3.5 w-3.5 stroke-[1.75] text-[var(--color-ink-ghost)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-ink)]" />
+          <Link
+            to={`/workflows/${encodeURIComponent(info.name)}`}
+            onClick={(e) => e.stopPropagation()}
+            className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-ghost)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-brand-ink)]"
+            aria-label={`${info.name} 상세`}
+            title="상세 (토폴로지/노드)"
+          >
+            <Info className="h-3.5 w-3.5 stroke-[1.75]" />
+          </Link>
+          <span
+            className={cn(
+              'hidden items-center gap-1 rounded-md bg-[var(--color-brand)] px-1.5 py-1 text-[10.5px] font-bold text-white sm:inline-flex',
+              'opacity-0 transition-opacity group-hover:opacity-100',
+            )}
+          >
+            <MessagesSquare className="h-2.5 w-2.5 stroke-[2.25]" />
+            대화 시작
+          </span>
         </div>
-      </Link>
+      </div>
     </li>
   )
 }

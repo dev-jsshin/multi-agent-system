@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Bot,
-  ChevronRight,
+  Info,
   Lock,
+  MessagesSquare,
   Plug,
   Sparkles,
   Users,
@@ -117,46 +118,65 @@ export function AgentsSection() {
 }
 
 function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) {
+  const navigate = useNavigate()
   const tools = info.mcp_servers ?? []
   const hasTools = tools.length > 0
+  const chatable = !delegated
+
+  const enterChat = () => {
+    if (!chatable) return
+    navigate('/chat', { state: { targetAgent: info.name } })
+  }
 
   return (
     <li className="group border-t border-[var(--color-line)] first:border-t-0">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 transition-colors hover:bg-[var(--color-mute)]/60">
-        {/* Identity */}
-        <Link
-          to={`/agents/${encodeURIComponent(info.name)}`}
-          className="contents"
-          aria-label={`${info.name} 상세`}
-        >
-          <Avatar name={info.name} role="agent" size="lg" kind={info.kind} />
+      <div
+        role={chatable ? 'button' : undefined}
+        tabIndex={chatable ? 0 : -1}
+        onClick={chatable ? enterChat : undefined}
+        onKeyDown={
+          chatable
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  enterChat()
+                }
+              }
+            : undefined
+        }
+        className={cn(
+          'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 transition-colors',
+          chatable
+            ? 'cursor-pointer hover:bg-[var(--color-mute)]/60'
+            : 'opacity-90 hover:bg-[var(--color-mute)]/40',
+        )}
+      >
+        <Avatar name={info.name} role="agent" size="lg" kind={info.kind} />
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
-              <SourceBadge source={info.source} />
-              {delegated ? (
-                <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
-                  위임 전용
-                </Pill>
-              ) : (
-                <Pill tone="brand" icon={<Sparkles className="h-2.5 w-2.5 stroke-[2]" />}>
-                  직접 호출
-                </Pill>
-              )}
-            </div>
-            {info.description && (
-              <p
-                className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}
-                title={info.description}
-              >
-                {info.description}
-              </p>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
+            <SourceBadge source={info.source} />
+            {delegated ? (
+              <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
+                위임 전용
+              </Pill>
+            ) : (
+              <Pill tone="brand" icon={<Sparkles className="h-2.5 w-2.5 stroke-[2]" />}>
+                직접 호출
+              </Pill>
             )}
           </div>
-        </Link>
+          {info.description && (
+            <p
+              className={cn('break-keep mt-1 line-clamp-2', TYPE.rowDesc)}
+              title={info.description}
+            >
+              {info.description}
+            </p>
+          )}
+        </div>
 
-        {/* Capabilities trail + (admin) edit/delete */}
         <div className="flex flex-shrink-0 items-center gap-2">
           <Capability
             icon={<Plug className="h-3 w-3 stroke-[1.75]" />}
@@ -170,14 +190,27 @@ function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) 
             value={info.delegates_to?.length ?? 0}
             on={(info.delegates_to?.length ?? 0) > 0}
           />
+          {/* 상세 — 행 클릭의 chat 흐름을 흩뜨리지 않도록 stopPropagation */}
           <Link
             to={`/agents/${encodeURIComponent(info.name)}`}
-            className="ml-1 grid h-6 w-6 place-items-center text-[var(--color-ink-ghost)] transition-colors hover:text-[var(--color-brand-ink)]"
-            aria-label="상세 열기"
-            title="상세"
+            onClick={(e) => e.stopPropagation()}
+            className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-ghost)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-brand-ink)]"
+            aria-label={`${info.name} 상세`}
+            title="상세 (모델/프롬프트/도구)"
           >
-            <ChevronRight className="h-3.5 w-3.5 stroke-[1.75] transition-transform group-hover:translate-x-0.5" />
+            <Info className="h-3.5 w-3.5 stroke-[1.75]" />
           </Link>
+          {chatable && (
+            <span
+              className={cn(
+                'hidden items-center gap-1 rounded-md bg-[var(--color-brand)] px-1.5 py-1 text-[10.5px] font-bold text-white sm:inline-flex',
+                'opacity-0 transition-opacity group-hover:opacity-100',
+              )}
+            >
+              <MessagesSquare className="h-2.5 w-2.5 stroke-[2.25]" />
+              대화 시작
+            </span>
+          )}
         </div>
       </div>
     </li>

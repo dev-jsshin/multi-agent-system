@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChatHeader } from '@/components/ChatHeader'
+import { ChatRightRail } from '@/components/ChatRightRail'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/MessageList'
-import { TraceInspector } from '@/components/TraceInspector'
 import { deleteThread, fetchThreadDetail, renameThread } from '@/api/threads'
 import { useAgents } from '@/hooks/useAgents'
 import { useThreads } from '@/hooks/useThreads'
@@ -18,9 +18,11 @@ export function ChatSection() {
   const location = useLocation()
   const navigate = useNavigate()
 
+  // /agents · /workflows 카드에서 진입한 경우 → 그 runnable 로 새 대화 시작.
   useEffect(() => {
     const target = (location.state as { targetAgent?: string } | null)?.targetAgent
     if (!target) return
+    if (chat.threadId) chat.newChat()
     chat.selectAgent(target)
     setDraft('')
     navigate(location.pathname, { replace: true, state: null })
@@ -61,11 +63,14 @@ export function ChatSection() {
   }, [chat])
 
   const handleSelectAgent = (a: string) => {
-    // 리스트의 runnable 클릭 = 그 runnable 로 새 대화 시작.
-    // 같은 runnable + 빈 대화면 no-op.
     if (a === chat.agent && !chat.threadId) return
     if (chat.threadId) chat.newChat()
     chat.selectAgent(a)
+    setDraft('')
+  }
+
+  const handleNewChat = () => {
+    chat.newChat()
     setDraft('')
   }
 
@@ -104,6 +109,11 @@ export function ChatSection() {
     setDraft('')
     void chat.send(text)
   }
+
+  const activeThreads = useMemo(
+    () => (chat.agent ? threads.filter((t) => t.agent === chat.agent) : []),
+    [chat.agent, threads],
+  )
 
   return (
     <div className="flex h-full w-full">
@@ -146,10 +156,17 @@ export function ChatSection() {
       </div>
 
       {chat.agent && (
-        <TraceInspector
+        <ChatRightRail
           runnable={chat.agent}
           activeNode={chat.activeNode}
           busy={chat.busy}
+          threads={activeThreads}
+          threadId={chat.threadId}
+          isStreaming={chat.isStreaming}
+          onNewChat={handleNewChat}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={handleDeleteThread}
+          onRenameThread={handleRenameThread}
         />
       )}
     </div>
