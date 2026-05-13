@@ -9,6 +9,24 @@ export interface AgentInfo {
   mcp_servers?: string[]
   /** Provenance — whether this entry came from a YAML built-in or the DB user catalog. */
   source?: CatalogSource
+  /** null = 시스템 에이전트 (모두 보임), number = 그 사용자 소유. YAML 빌트인은 undefined. */
+  owner_id?: number | null
+}
+
+/** `GET /agent-templates` 응답 — 신규 에이전트 생성 시 prefill 출발점. */
+export interface AgentTemplate {
+  id: string
+  title: string
+  tagline: string
+  kind: AgentKind
+  model: string
+  temperature: number
+  prompt: string
+  description: string | null
+  delegates_to?: string[]
+  mcp_servers?: string[]
+  knowledge?: string[]
+  max_iterations?: number
 }
 
 export interface WorkflowNodeInfo {

@@ -1,6 +1,6 @@
 name: mail_handler
 kind: agent
-model: gemini-flash
+model: gemini-3-pro
 temperature: 0.0
 prompt: prompt.md
 description: Gmail 검색·읽기·라벨·답장·발송. 메일 발송 전엔 항상 본문/수신자 사용자 확인.

@@ -32,10 +32,23 @@ async def init_catalog() -> None:
               mcp_servers    JSONB NOT NULL DEFAULT '[]'::jsonb,
               knowledge      JSONB NOT NULL DEFAULT '[]'::jsonb,
               max_iterations INTEGER NOT NULL DEFAULT 6,
+              owner_id       BIGINT REFERENCES users(id) ON DELETE CASCADE,
               created_at     DOUBLE PRECISION NOT NULL,
               updated_at     DOUBLE PRECISION NOT NULL
             )
             """
+        )
+        # owner_id 컬럼 idempotent migration — 기존 인스턴스에서 phase 1 이전에
+        # 만들어진 custom_agents 행은 owner_id 가 NULL = 시스템 에이전트로 취급.
+        await conn.execute(
+            """
+            ALTER TABLE custom_agents
+              ADD COLUMN IF NOT EXISTS owner_id BIGINT
+              REFERENCES users(id) ON DELETE CASCADE
+            """
+        )
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_custom_agents_owner ON custom_agents(owner_id)"
         )
         await conn.execute(
             """
@@ -85,34 +98,79 @@ def _from_json(value: Any) -> Any:
 # ───────── agents ─────────
 
 
-async def list_custom_agents() -> list[dict[str, Any]]:
-    async with acquire() as conn:
-        rows = await conn.fetch(
-            """
+async def list_custom_agents(
+    visible_to: int | None = None,
+) -> list[dict[str, Any]]:
+    """custom_agents 행 반환.
+
+    visible_to=None (admin / 내부 부팅) → 모든 행.
+    visible_to=<user_id> → 시스템 에이전트 (owner_id IS NULL) + 본인 소유.
+    """
+    if visible_to is None:
+        sql = """
             SELECT name, kind, model, temperature, prompt, description,
                    delegates_to, mcp_servers, knowledge, max_iterations,
-                   created_at, updated_at
+                   owner_id, created_at, updated_at
             FROM custom_agents ORDER BY name
             """
-        )
+        async with acquire() as conn:
+            rows = await conn.fetch(sql)
+    else:
+        sql = """
+            SELECT name, kind, model, temperature, prompt, description,
+                   delegates_to, mcp_servers, knowledge, max_iterations,
+                   owner_id, created_at, updated_at
+            FROM custom_agents
+            WHERE owner_id IS NULL OR owner_id = $1
+            ORDER BY name
+            """
+        async with acquire() as conn:
+            rows = await conn.fetch(sql, visible_to)
     return [_decode_agent(dict(r)) for r in rows]
 
 
-async def upsert_custom_agent(payload: dict[str, Any]) -> dict[str, Any]:
+async def get_custom_agent_owner(name: str) -> int | None | bool:
+    """이 에이전트 행의 owner_id 반환.
+
+    Returns:
+        int  — 개인 소유 에이전트
+        None — 시스템 에이전트 (owner_id IS NULL) 또는 행 없음. 호출 측은
+               별도로 `name` 이 존재하는지 확인해야 함.
+        False — 행이 존재 X (호출자가 명시적으로 알 수 있게 단일 sentinel).
+    """
+    async with acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT owner_id FROM custom_agents WHERE name = $1", name
+        )
+    if row is None:
+        return False
+    return row["owner_id"]
+
+
+async def upsert_custom_agent(
+    payload: dict[str, Any], owner_id: int | None = None
+) -> dict[str, Any]:
+    """Insert / update. owner_id=None 이면 시스템 에이전트, 값 있으면 개인 소유.
+
+    Update 시 기존 행의 owner_id 는 보존된다 (재할당 불가) — 호출 측이 권한
+    가드에서 같은 owner 인지 이미 검증한 다음 부른다.
+    """
     now = time.time()
     name = payload["name"]
     async with acquire() as conn:
-        existing = await conn.fetchval(
-            "SELECT created_at FROM custom_agents WHERE name = $1", name
+        existing = await conn.fetchrow(
+            "SELECT created_at, owner_id FROM custom_agents WHERE name = $1", name
         )
-        created_at = existing if existing is not None else now
+        created_at = existing["created_at"] if existing is not None else now
+        # 기존 행이 있으면 owner_id 보존. 없으면 인자로 들어온 값.
+        final_owner = existing["owner_id"] if existing is not None else owner_id
         await conn.execute(
             """
             INSERT INTO custom_agents
               (name, kind, model, temperature, prompt, description,
                delegates_to, mcp_servers, knowledge, max_iterations,
-               created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12)
+               owner_id, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12, $13)
             ON CONFLICT (name) DO UPDATE SET
               kind = EXCLUDED.kind,
               model = EXCLUDED.model,
@@ -135,6 +193,7 @@ async def upsert_custom_agent(payload: dict[str, Any]) -> dict[str, Any]:
             _as_json(payload.get("mcp_servers") or []),
             _as_json(payload.get("knowledge") or []),
             int(payload.get("max_iterations", 6)),
+            final_owner,
             created_at,
             now,
         )
@@ -150,6 +209,7 @@ async def upsert_custom_agent(payload: dict[str, Any]) -> dict[str, Any]:
             "mcp_servers": payload.get("mcp_servers") or [],
             "knowledge": payload.get("knowledge") or [],
             "max_iterations": int(payload.get("max_iterations", 6)),
+            "owner_id": final_owner,
             "created_at": created_at,
             "updated_at": now,
         }
@@ -168,6 +228,7 @@ def _decode_agent(row: dict[str, Any]) -> dict[str, Any]:
         "delegates_to": _from_json(row.get("delegates_to")) or [],
         "mcp_servers": _from_json(row.get("mcp_servers")) or [],
         "knowledge": _from_json(row.get("knowledge")) or [],
+        "owner_id": row.get("owner_id"),
     }
 
 

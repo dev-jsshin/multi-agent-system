@@ -243,7 +243,9 @@ ADMIN_TOKEN Bearer 게이트는 **Phase 4 에서 완전히 제거**되었다. �
 
 - **Stage 1** — 사용자 테이블 (`users`), bcrypt 해시 + JWT 세션, 부팅 시 첫 admin 자동 생성, 관리자 콘솔 분리. 인증 센터 (`/auth-center`) 에서 사용자가 본인 Google Workspace (Gmail / Calendar / Drive / 회의실) 에 OAuth 동의 → backend 가 사용자별 토큰 보관.
 - **Stage 2** — 채팅 요청 시점에 ContextVar 로 `user_id` 를 set, MCP 도구 wrapper (`app/mcp/gws_token_injector.py`) 가 그 값을 invoke 시점에 자동 주입해 LLM 에게는 노출하지 않음. MCP subprocess 는 `GET /auth/gws/internal/token` (X-Internal-Token 헤더) 으로 사용자별 access_token 을 호출 시마다 fetch — 그래서 한 backend 인스턴스에서 여러 사용자가 동시에 자기 Gmail/Drive 에 접근.
-- **Stage 3 (security hardening)** — OAuth 토큰은 SQLite 에 Fernet 으로 application-level 암호화 저장 (`app/auth/secret_store.py`, 키는 `GWS_TOKEN_KEY` 또는 `JWT_SECRET` HKDF 파생). 연결 해제 시 `https://oauth2.googleapis.com/revoke` 를 호출해 Google 측에서도 즉시 무효화. `client_secret` 은 backend config 에서 한 번만 읽고 DB 행에는 둠. 3 개 GWS MCP 서버의 토큰 클라이언트는 `mcp_servers/_gws_common/gws_common/auth_client.py` 단일 모듈로 통합 (각 서버의 `auth.py` 는 SCOPES 와 service factory 정의만 ~15줄).
+- **Stage 3 (security hardening)** — OAuth 토큰은 Fernet 으로 application-level 암호화 저장 (`app/auth/secret_store.py`, 키는 `GWS_TOKEN_KEY` 또는 `JWT_SECRET` HKDF 파생). 연결 해제 시 `https://oauth2.googleapis.com/revoke` 를 호출해 Google 측에서도 즉시 무효화. `client_secret` 은 backend config 에서 한 번만 읽고 DB 행에는 둠. 3 개 GWS MCP 서버의 토큰 클라이언트는 `mcp_servers/_gws_common/gws_common/auth_client.py` 단일 모듈로 통합 (각 서버의 `auth.py` 는 SCOPES 와 service factory 정의만 ~15줄).
+- **Stage 4 (Postgres 마이그레이션)** — SQLite → Postgres 16 (`docker-compose.yml` 의 dev 인스턴스 호스트 포트 5433). `langgraph-checkpoint-postgres` 의 `AsyncPostgresSaver` 로 thread 상태 영속. 단일 `asyncpg.Pool` 을 `app/db.py` 가 관리, 모든 persistence 모듈이 공유. JSON 필드는 JSONB.
+- **Stage 5 (사용성 / 인증 가드)** — 챗 호출 직전 `required_gws_services_for(runnable)` 가 (agent.delegates_to / workflow.nodes 재귀하며) 필요 GWS 서비스 집합을 계산해 사용자가 인증 센터에서 연결 안 한 게 있으면 **LLM 호출 전에 차단** (이전엔 LLM 이 GWS 도구를 자연어로 hallucinate). 차단 메시지는 LangGraph 체크포인터에 `__AUTH_REQUIRED__` 마커 AIMessage 로 저장되어 스레드 재로드 시 동일 카드 렌더링. MCP wrapper 가 Gemini 의 `{kwargs: {...}}` schema 감싸기 quirk 를 unwrap.
 
 OAuth client 셋업:
 - Google Cloud Console → **OAuth 2.0 Client ID — Web application** (권장). Authorized redirect URI 에 `http://localhost:8000/auth/gws/callback` 등록. 다운로드한 JSON 을 `backend/config/gws_credentials.json` 으로 저장하거나 `GWS_OAUTH_CREDENTIALS_FILE` 로 경로 지정.
@@ -290,6 +292,7 @@ OAuth client 셋업:
 | **관리자 UI** | ✅ Phase 3B | 별도 admin-frontend (port 5175), 에이전트/워크플로우/MCP/사용자 CRUD 폼 모달, 출처 배지 |
 | **인증/멀티유저** | ✅ Phase 4 (S1~S3) | bcrypt+JWT 쿠키 로그인, role 기반 게이트, 사용자별 GWS OAuth (PKCE + state JWT), 토큰 Fernet 암호화 + Google revoke, MCP 도구 user_id 자동 주입 |
 | **Postgres 마이그레이션** | ✅ Phase 4 Stage 4 | SQLite → Postgres 16 (docker-compose), AsyncPostgresSaver, JSONB, 단일 asyncpg.Pool |
+| **인증 가드 + 회의실 도구** | ✅ Phase 4 Stage 5 | LLM 호출 전 GWS 미연결 차단 (도구 hallucination 방지) + `room_availability` / `find_earliest_meeting_slot` 추가. 회의실 후보 필터 `GWS_BUILDING` / `GWS_ROOM_EXCLUDE_KEYWORDS` (resourceType 키워드 매칭, 하드코딩 없음) |
 | 비주얼 워크플로우 편집기 | ⏳ Phase 3C | 드래그&드롭 노드/엣지 편집 |
 | UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
 | 워크플로우 라이브러리 | ⏳ | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

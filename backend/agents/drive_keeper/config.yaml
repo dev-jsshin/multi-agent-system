@@ -1,6 +1,6 @@
 name: drive_keeper
 kind: agent
-model: gemini-flash
+model: gemini-3-pro
 temperature: 0.0
 prompt: prompt.md
 description: Google Drive 파일 검색·정리 (오래된 파일 / 휴지통 관리). 영구 삭제는 사용자 명시 동의 필수.

@@ -96,7 +96,12 @@ app.include_router(workflows_router)
 
 
 @app.get("/health")
-def health() -> dict[str, object]:
+async def health() -> dict[str, object]:
+    # custom_agents 행 한 번 fetch 해서 owner_id 매핑 (cached registry 에 없어서).
+    # frontend 가 이 owner_id 로 사용자 본인 / 시스템 에이전트를 구분 표시.
+    from app.persistence import list_custom_agents
+
+    custom = {row["name"]: row.get("owner_id") for row in await list_custom_agents()}
     return {
         "status": "ok",
         "models": sorted(load_registry().models),
@@ -108,6 +113,7 @@ def health() -> dict[str, object]:
                 "delegates_to": d.config.delegates_to,
                 "mcp_servers": d.config.mcp_servers,
                 "source": d.source,
+                "owner_id": custom.get(d.config.name),
             }
             for d in load_agents().values()
         ],

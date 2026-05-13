@@ -5,10 +5,15 @@ import {
   Info,
   Lock,
   MessagesSquare,
+  Pencil,
   Plug,
+  Plus,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react'
+import { deleteAgent } from '@/api/agents'
+import { AgentEditorModal } from '@/components/AgentEditorModal'
 import { Avatar } from '@/components/Avatar'
 import {
   EmptyHero,
@@ -21,14 +26,16 @@ import {
   TYPE,
 } from '@/components/section-controls'
 import { useAgents } from '@/hooks/useAgents'
+import { useAuth } from '@/hooks/useAuth'
 import { singleAgents } from '@/lib/catalog'
 import { cn } from '@/lib/cn'
 import type { AgentInfo } from '@/types'
 
-type Filter = 'all' | 'public' | 'delegated'
+type Filter = 'all' | 'mine' | 'public' | 'delegated'
 
 export function AgentsSection() {
-  const { health } = useAgents()
+  const { health, refresh } = useAgents()
+  const { me } = useAuth()
   const all = useMemo(() => singleAgents(health), [health])
   const delegatedSet = useMemo(() => {
     const s = new Set<string>()
@@ -38,10 +45,14 @@ export function AgentsSection() {
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editingName, setEditingName] = useState<string | null>(null)
 
   const filtered = useMemo(() => {
     return all.filter((a) => {
       const isDelegated = delegatedSet.has(a.name)
+      const isMine = me != null && a.owner_id === me.id
+      if (filter === 'mine' && !isMine) return false
       if (filter === 'public' && isDelegated) return false
       if (filter === 'delegated' && !isDelegated) return false
       if (query) {
@@ -54,27 +65,46 @@ export function AgentsSection() {
       }
       return true
     })
-  }, [all, delegatedSet, filter, query])
+  }, [all, delegatedSet, filter, query, me])
 
   const counts = useMemo(() => {
     const delegated = all.filter((a) => delegatedSet.has(a.name)).length
     const withTools = all.filter((a) => (a.mcp_servers ?? []).length > 0).length
+    const mine = me ? all.filter((a) => a.owner_id === me.id).length : 0
     const direct = all.length - delegated
-    return { total: all.length, direct, delegated, withTools }
-  }, [all, delegatedSet])
+    return { total: all.length, mine, direct, delegated, withTools }
+  }, [all, delegatedSet, me])
+
+  const openNew = () => {
+    setEditingName(null)
+    setEditorOpen(true)
+  }
+  const openEdit = (name: string) => {
+    setEditingName(name)
+    setEditorOpen(true)
+  }
+  const handleDelete = async (name: string) => {
+    if (!window.confirm(`'${name}' 에이전트를 삭제할까요? 되돌릴 수 없습니다.`)) return
+    try {
+      await deleteAgent(name)
+      await refresh()
+    } catch (e) {
+      window.alert(`삭제 실패: ${(e as Error).message}`)
+    }
+  }
 
   return (
     <PageShell>
       <PageHeader
         title="에이전트"
-        subtitle="이 플랫폼에 등록된 단일 LLM 에이전트. 행을 클릭해 모델·프롬프트·도구·실행 이력을 확인하세요. (등록·편집은 관리자 콘솔에서)"
+        subtitle="시스템 에이전트와 내가 만든 에이전트. 행을 클릭해 대화를 시작하거나, 본인 소유는 편집·삭제할 수 있습니다."
       />
 
       <StatStrip
         items={[
           { label: '전체 에이전트', value: counts.total, accent: 'brand' },
-          { label: '직접 호출', value: counts.direct, hint: '/chat 가능', accent: 'go' },
-          { label: '위임 전용', value: counts.delegated, hint: '슈퍼바이저 경유' },
+          { label: '내가 만든', value: counts.mine, hint: '소유 + 편집 가능', accent: 'go' },
+          { label: '직접 호출', value: counts.direct, hint: '/chat 가능' },
           { label: '도구 보유', value: counts.withTools, hint: 'MCP 연결' },
         ]}
       />
@@ -86,16 +116,22 @@ export function AgentsSection() {
           onChange={setFilter}
           options={[
             { value: 'all', label: '전체', count: counts.total },
+            { value: 'mine', label: '내 에이전트', count: counts.mine },
             { value: 'public', label: '직접 호출', count: counts.direct },
             { value: 'delegated', label: '위임 전용', count: counts.delegated },
           ]}
         />
-        <span className="ml-auto hidden text-[11.5px] text-[var(--color-ink-faint)] sm:inline">
-          <span className="font-mono tabular-nums text-[var(--color-ink-soft)]">
-            {filtered.length}
-          </span>{' '}
-          개 표시 중
-        </span>
+        <button
+          onClick={openNew}
+          className={cn(
+            'ml-auto inline-flex items-center gap-1.5 rounded-md',
+            'bg-[var(--color-brand)] px-3 py-1.5 text-[12.5px] font-bold text-white',
+            'shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]',
+          )}
+        >
+          <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
+          새 에이전트
+        </button>
       </Toolbar>
 
       <div className="mt-5">
@@ -108,16 +144,45 @@ export function AgentsSection() {
         ) : (
           <ul className="overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">
             {filtered.map((a) => (
-              <AgentRow key={a.name} info={a} delegated={delegatedSet.has(a.name)} />
+              <AgentRow
+                key={a.name}
+                info={a}
+                delegated={delegatedSet.has(a.name)}
+                isMine={me != null && a.owner_id === me.id}
+                onEdit={() => openEdit(a.name)}
+                onDelete={() => handleDelete(a.name)}
+              />
             ))}
           </ul>
         )}
       </div>
+
+      <AgentEditorModal
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        editingName={editingName}
+        health={health}
+        onSaved={() => {
+          void refresh()
+        }}
+      />
     </PageShell>
   )
 }
 
-function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) {
+function AgentRow({
+  info,
+  delegated,
+  isMine,
+  onEdit,
+  onDelete,
+}: {
+  info: AgentInfo
+  delegated: boolean
+  isMine: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
   const navigate = useNavigate()
   const tools = info.mcp_servers ?? []
   const hasTools = tools.length > 0
@@ -157,6 +222,9 @@ function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) 
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3 className={cn('truncate', TYPE.rowTitle)}>{info.name}</h3>
             <SourceBadge source={info.source} />
+            {isMine && (
+              <Pill tone="brand">내 에이전트</Pill>
+            )}
             {delegated ? (
               <Pill tone="ghost" icon={<Lock className="h-2.5 w-2.5 stroke-[2]" />}>
                 위임 전용
@@ -200,6 +268,32 @@ function AgentRow({ info, delegated }: { info: AgentInfo; delegated: boolean }) 
           >
             <Info className="h-3.5 w-3.5 stroke-[1.75]" />
           </Link>
+          {isMine && (
+            <>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onEdit()
+                }}
+                className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-ghost)] transition-colors hover:bg-[var(--color-mute)] hover:text-[var(--color-brand-ink)]"
+                aria-label="편집"
+                title="편집"
+              >
+                <Pencil className="h-3.5 w-3.5 stroke-[1.75]" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDelete()
+                }}
+                className="grid h-6 w-6 place-items-center rounded text-[var(--color-ink-ghost)] transition-colors hover:bg-[var(--color-stop-soft)] hover:text-[var(--color-stop)]"
+                aria-label="삭제"
+                title="삭제"
+              >
+                <Trash2 className="h-3.5 w-3.5 stroke-[1.75]" />
+              </button>
+            </>
+          )}
           {chatable && (
             <span
               className={cn(
