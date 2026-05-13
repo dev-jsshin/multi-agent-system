@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AlertCircle, Check, Copy } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { AlertCircle, Check, Copy, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import type { ChatMessage } from '@/types'
 import { Avatar } from './Avatar'
@@ -43,6 +44,9 @@ function AssistantMessage({ msg }: { msg: ChatMessage }) {
   const [copied, setCopied] = useState(false)
   const empty = msg.content.length === 0 && msg.status === 'streaming'
   const showActions = msg.status === 'complete' && msg.content.length > 0
+  // 사전 체크 차단 메시지 — 말풍선 본문 자리에 직접 카드를 렌더해 빈 말풍선 + 외부
+  // 알림 분리 패턴을 피한다. live SSE 와 replay 양쪽 모두 동일 필드.
+  const authRequired = msg.authRequired
 
   const copy = async () => {
     try {
@@ -86,7 +90,30 @@ function AssistantMessage({ msg }: { msg: ChatMessage }) {
             </div>
           )}
 
-          {empty && msg.toolCalls.length === 0 ? (
+          {authRequired ? (
+            <div className="flex items-start gap-2" role="alert">
+              <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0 stroke-[1.75] text-[var(--color-warn)]" />
+              <div className="break-keep min-w-0 flex-1">
+                <div className="text-[12.5px] font-bold text-[var(--color-warn)]">
+                  인증 필요
+                </div>
+                <p className="mt-0.5 text-[13px] leading-snug text-[var(--color-ink-soft)]">
+                  {authRequired.message}
+                </p>
+                <Link
+                  to={authRequired.redirect}
+                  className={cn(
+                    'mt-2 inline-flex items-center gap-1 rounded-md',
+                    'bg-[var(--color-brand)] px-2.5 py-1 text-[11.5px] font-bold text-white',
+                    'shadow-brand-glow transition-colors',
+                    'hover:bg-[var(--color-brand-hover)]',
+                  )}
+                >
+                  인증 센터로 이동
+                </Link>
+              </div>
+            </div>
+          ) : empty && msg.toolCalls.length === 0 ? (
             <TypingDots />
           ) : msg.content.length > 0 ? (
             <div className="min-w-0 text-[14.5px] leading-[1.7] text-[var(--color-ink)]">
@@ -102,7 +129,7 @@ function AssistantMessage({ msg }: { msg: ChatMessage }) {
           ) : null}
         </div>
 
-        {msg.status === 'error' && msg.error && (
+        {msg.status === 'error' && msg.error && !authRequired && (
           <div
             className={cn(
               'mt-2 inline-flex max-w-full items-start gap-2 rounded-md',

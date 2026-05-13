@@ -11,7 +11,6 @@ from functools import lru_cache
 
 from langchain_core.embeddings import Embeddings
 
-
 _GOOGLE_PREFIXES = ("text-embedding", "gemini-embedding", "embedding-")
 
 

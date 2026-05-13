@@ -315,6 +315,46 @@ async def get_active_credentials(user_id: int, service: str) -> Credentials | No
 # ───────── revoke ─────────
 
 
+def required_gws_services_for(runnable_name: str) -> set[str]:
+    """`runnable_name` (단일 에이전트 / 슈퍼바이저 / 오케스트레이터 / 워크플로우)
+    가 도구를 호출하려면 사용자가 인증 센터에서 연결해야 하는 GWS 서비스 키
+    집합을 반환. 예: `mail_handler` 라면 {'mail'}, `workspace_assistant` 가
+    mail_handler + scheduler + drive_keeper 를 delegate 한다면 {'mail',
+    'booking', 'drive'}.
+
+    워크플로우 → 노드의 agent → 그 agent 의 mcp_servers 까지 재귀.
+    """
+    from app.agent_core import load_agents  # 지연 import — 순환 방지
+    from app.workflow import load_workflows
+
+    agents = load_agents()
+    workflows = load_workflows()
+    services: set[str] = set()
+    visited: set[str] = set()
+
+    def _visit_agent(name: str) -> None:
+        if name in visited or name not in agents:
+            return
+        visited.add(name)
+        cfg = agents[name].config
+        for server in cfg.mcp_servers or []:
+            if server.startswith("gws_"):
+                services.add(server[len("gws_") :])
+        for sub in cfg.delegates_to or []:
+            _visit_agent(sub)
+
+    if runnable_name in workflows:
+        for node in workflows[runnable_name].nodes:
+            _visit_agent(node.agent)
+    else:
+        _visit_agent(runnable_name)
+
+    return services
+
+
+# ───────── revoke ─────────
+
+
 _REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 
 

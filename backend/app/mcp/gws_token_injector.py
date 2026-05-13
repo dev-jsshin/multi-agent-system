@@ -130,11 +130,25 @@ def wrap_if_gws(server_name: str, tool: BaseTool) -> BaseTool:
 
     new_schema = _strip_user_id(tool.args_schema)
 
+    def _unwrap_gemini_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Gemini quirk: tool args 를 `kwargs` key 안에 한 번 감싸 보내는 경우가
+        있다 (특히 3.x 계열 + langchain-mcp-adapters 조합). 해당 패턴이면 펴서
+        flat dict 로 복원. 정상 호출이면 그대로 통과."""
+        if (
+            len(kwargs) == 1
+            and "kwargs" in kwargs
+            and isinstance(kwargs["kwargs"], dict)
+        ):
+            return dict(kwargs["kwargs"])
+        return kwargs
+
     async def _ainvoke(**kwargs: Any) -> Any:
+        kwargs = _unwrap_gemini_kwargs(kwargs)
         kwargs[_INJECTED_FIELD] = _resolve_user_id(tool.name)
         return await tool.ainvoke(kwargs)
 
     def _invoke(**kwargs: Any) -> Any:
+        kwargs = _unwrap_gemini_kwargs(kwargs)
         kwargs[_INJECTED_FIELD] = _resolve_user_id(tool.name)
         return tool.invoke(kwargs)
 

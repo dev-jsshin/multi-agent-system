@@ -118,7 +118,10 @@ export function useChat(): UseChatReturn {
           role: m.role,
           content: m.content,
           agent: m.agent ?? undefined,
-          status: 'complete',
+          // backend pre-flight 차단 메시지는 content 가 비고 auth_required 가 set 됨
+          // → 화면에서는 ChatHeader / Message 가 카드로 렌더.
+          status: m.auth_required ? 'error' : 'complete',
+          authRequired: m.auth_required,
           toolCalls: [],
           createdAt: detail.created_at * 1000 + i,
         })),
@@ -268,14 +271,34 @@ export function useChat(): UseChatReturn {
             ),
           )
         } else if (ev.type === 'error') {
-          const errPayload = ev.data
+          const errPayload = ev.data as {
+            type: string
+            message: string
+            missing?: Array<{ service: string; label: string }>
+            redirect?: string
+          }
+          // auth_required 는 LLM 호출 전에 backend 가 막은 사전 체크 결과.
+          // 별도 카드로 렌더하므로 일반 error string 이 아닌 authRequired 필드로 분리.
+          const isAuthRequired = errPayload.type === 'auth_required'
           setThreads((t) =>
             patchThread(t, targetThreadId, (s) => ({
-              ...patchAssistant(s, assistantId, (m) => ({
-                ...m,
-                status: 'error',
-                error: `${errPayload.type}: ${errPayload.message}`,
-              })),
+              ...patchAssistant(s, assistantId, (m) =>
+                isAuthRequired
+                  ? {
+                      ...m,
+                      status: 'error',
+                      authRequired: {
+                        message: errPayload.message,
+                        redirect: errPayload.redirect ?? '/auth-center',
+                        missing: errPayload.missing,
+                      },
+                    }
+                  : {
+                      ...m,
+                      status: 'error',
+                      error: `${errPayload.type}: ${errPayload.message}`,
+                    },
+              ),
               status: 'error',
             })),
           )

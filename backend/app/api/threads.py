@@ -3,16 +3,19 @@
 Lists past conversations (`GET /threads`), reloads a single thread's
 messages (`GET /threads/{id}`), and removes one (`DELETE /threads/{id}`).
 The list comes from our `threads` metadata table; message reload uses
-the LangGraph checkpointer (whatever is currently installed — defaults
-to AsyncSqliteSaver in production).
+the LangGraph checkpointer (whatever is currently installed —
+`AsyncPostgresSaver` since Phase 4 Stage 4).
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, Field
+
+_AUTH_MARKER = "__AUTH_REQUIRED__"
 
 from app.agent_core import get_runner
 from app.auth import require_auth
@@ -109,6 +112,19 @@ def _serialize_message(m: BaseMessage) -> dict[str, Any] | None:
         text = _extract_text(m.content)
         if not text:
             return None  # tool-call-only AI turn — skip in replay
+        if text.startswith(_AUTH_MARKER):
+            # 사전 체크 차단 메시지 — 별도 카드로 렌더되도록 content 는 비우고
+            # auth_required 필드로 페이로드 전달. live SSE 경로와 동일 셰이프.
+            try:
+                payload = json.loads(text[len(_AUTH_MARKER) :])
+            except Exception:  # noqa: BLE001
+                payload = {"message": "인증이 필요합니다.", "redirect": "/auth-center"}
+            return {
+                "role": "assistant",
+                "content": "",
+                "agent": getattr(m, "name", None),
+                "auth_required": payload,
+            }
         return {
             "role": "assistant",
             "content": text,

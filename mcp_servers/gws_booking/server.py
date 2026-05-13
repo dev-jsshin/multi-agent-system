@@ -1,13 +1,14 @@
 """Google Calendar + Workspace 회의실 booking MCP 서버.
 
 노출 도구:
-    list_rooms             — workspace 회의실 목록 (capacity / 필터)
-    list_upcoming_meetings — 다가오는 일정
-    get_meeting            — 특정 일정 상세
-    find_free_slot         — 참석자/회의실 모두 비어있는 슬롯
-    create_meeting         — 일정 생성 (참석자 + 회의실)
-    update_meeting         — 일정 수정 (참석자 추가/제거, 시간/회의실 변경)
-    cancel_meeting         — 일정 취소
+    list_rooms                 — workspace 회의실 목록
+    list_upcoming_meetings     — 캘린더의 다가오는 일정 (primary 또는 회의실)
+    get_meeting                — 특정 일정 상세
+    room_availability          — 윈도우 안 각 회의실 busy/free 일괄 조회 + summary 텍스트
+    find_earliest_meeting_slot — 본인 + 추가 참석자 + 회의실 모두 비는 가장 빠른 슬롯
+    create_meeting             — 일정 생성
+    update_meeting             — 일정 수정
+    cancel_meeting             — 일정 취소
 
 실행:
     uv sync
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
@@ -42,6 +43,16 @@ DEFAULT_TZ = ZoneInfo(os.environ.get("CALENDAR_TIMEZONE", "Asia/Seoul"))
 # list_rooms 가 항상 그 건물만 반환하고, LLM 은 "잘못된 사무실" 옵션 자체를
 # 보지 않음. 다른 사무실까지 봐야 할 때는 query 인자로 명시 우회.
 DEFAULT_BUILDING = (os.environ.get("GWS_BUILDING") or "").strip() or None
+
+# `userVisibleDescription` 에 이 키워드가 하나라도 포함되면 list_rooms 에서 제외.
+# 회의실로 등록되어 있긴 하나 일반 회의 용도가 아닌 자원 (예: '타스크룸' = 작업
+# 공간, '교육장' = 강의 전용) 을 후보에서 빼서 LLM 이 불필요한 옵션을 보지 않도록.
+# 쉼표로 여러 키워드 나열 가능. 비워두면 필터 없음.
+DEFAULT_EXCLUDE_DESC = [
+    k.strip()
+    for k in (os.environ.get("GWS_ROOM_EXCLUDE_KEYWORDS") or "").split(",")
+    if k.strip()
+]
 
 
 def _log(msg: str) -> None:
@@ -171,9 +182,30 @@ def list_rooms(
             and DEFAULT_BUILDING.lower() != str(r.get("buildingId") or "").lower()
         ):
             continue
+        # Google Admin Resource 의 카테고리 라벨은 `resourceType` 에 있다
+        # (예: "회의실_소회의실2", "타스크룸(8)"). `userVisibleDescription` 은
+        # 비어있는 자원이 많아 안정적인 키가 아니다. 두 필드 모두 매칭 텍스트에
+        # 합쳐 키워드를 검색.
+        category_text = (
+            str(r.get("resourceType") or "")
+            + " "
+            + str(r.get("userVisibleDescription") or "")
+        )
+        # 운영 환경변수로 정의된 키워드에 매칭되는 자원은 제외 — '타스크룸', '교육장'
+        # 같이 회의 후보로는 부적합한 카테고리. 단, 사용자가 query 로 그 키워드를
+        # 직접 검색했으면 통과 (예: query="타스크룸").
+        if DEFAULT_EXCLUDE_DESC and not (query and query in category_text):
+            if any(kw in category_text for kw in DEFAULT_EXCLUDE_DESC):
+                continue
         haystack = " ".join(
             str(r.get(k, ""))
-            for k in ("resourceName", "buildingId", "floorName", "userVisibleDescription")
+            for k in (
+                "resourceName",
+                "buildingId",
+                "floorName",
+                "resourceType",
+                "userVisibleDescription",
+            )
         ).lower()
         if query and query.lower() not in haystack:
             continue
@@ -184,7 +216,11 @@ def list_rooms(
                 "capacity": cap,
                 "building": r.get("buildingId"),
                 "floor": r.get("floorName"),
-                "description": r.get("userVisibleDescription"),
+                # resourceType 이 카테고리 (e.g. "회의실_소회의실2", "타스크룸(8)") 를
+                # 담고 있어 사용자 답변 작성 시 더 의미 있음. userVisibleDescription
+                # 은 fallback.
+                "description": r.get("resourceType")
+                or r.get("userVisibleDescription"),
             }
         )
     return out
@@ -230,62 +266,310 @@ def get_meeting(user_id: int, event_id: str, calendar_id: str = "primary") -> di
     return _event_to_dict(e)
 
 
-@mcp.tool()
-def find_free_slot(
+def _freebusy_bulk(
     user_id: int,
-    attendees: list[str],
-    duration_minutes: int,
-    window_start: str,
-    window_end: str,
-) -> list[dict[str, str]]:
-    """주어진 시간 창에서 참석자/회의실 모두 비어있는 슬롯을 찾습니다.
+    emails: list[str],
+    window_start: datetime,
+    window_end: datetime,
+) -> dict[str, list[tuple[datetime, datetime]]]:
+    """freebusy.query 를 50개 단위로 chunk 호출. 캘린더별 busy intervals 반환.
+
+    Google Calendar freebusy.query 는 한 호출당 items 최대 50개라 회의실이
+    많을 때 chunk 가 필요. 응답이 없는 (= 권한 없거나 존재 X) 캘린더는
+    빈 list 로 채워서 호출 측이 KeyError 안 보게 함.
+    """
+    if not emails:
+        return {}
+    svc = calendar_service_for_user(user_id)
+    out: dict[str, list[tuple[datetime, datetime]]] = {e: [] for e in emails}
+    for i in range(0, len(emails), 50):
+        chunk = emails[i : i + 50]
+        result = (
+            svc.freebusy()
+            .query(
+                body={
+                    "timeMin": window_start.isoformat(),
+                    "timeMax": window_end.isoformat(),
+                    "items": [{"id": e} for e in chunk],
+                }
+            )
+            .execute()
+        )
+        for email, cal in (result.get("calendars") or {}).items():
+            out[email] = [
+                (_parse_time(b["start"]), _parse_time(b["end"]))
+                for b in (cal.get("busy") or [])
+            ]
+    return out
+
+
+@mcp.tool()
+def room_availability(
+    user_id: int,
+    window_start: Optional[str] = None,
+    window_end: Optional[str] = None,
+    rooms: Optional[list[str]] = None,
+    min_capacity: Optional[int] = None,
+    query: Optional[str] = None,
+) -> dict[str, Any]:
+    """주어진 시간 창에서 각 회의실의 가용 여부를 일괄 반환.
 
     Args:
-        attendees: 참석자 + 회의실 이메일 (회의실도 attendee 로 취급)
-        duration_minutes: 미팅 길이 (분)
-        window_start: ISO 8601 시작 시각 (e.g., "2026-05-12T09:00:00+09:00")
-        window_end: ISO 8601 끝 시각
+        window_start, window_end: ISO 8601 시간 창 (KST). **반드시 사용자
+            발화의 시각을 ISO 로 변환해 전달.** 누락 시 즉시 에러로 반환되어
+            LLM 이 재시도하도록 유도. 예: "오후 5시" →
+            window_start="2026-05-13T17:00:00+09:00",
+            window_end="2026-05-13T18:00:00+09:00".
+        rooms: 회의실 이메일 list. None/빈 list 면 list_rooms 로 자동 후보.
+        min_capacity, query: rooms 가 None 일 때 list_rooms 에 그대로 전달.
 
     Returns:
-        [{"start": ISO, "end": ISO}, ...] — 가용 슬롯 최대 10개, 빠른 순.
+        {
+          "window":      {"start": ISO, "end": ISO},
+          "free_rooms":  ["Earth (정원 6명)", ...],   ← 윈도우 전체가 빈 방
+          "busy_rooms":  ["Neptune (정원 6명)", ...], ← 윈도우 안에 일정 있는 방
+          "rooms":       [원본 entry list — 필요 시 상세 참조용]
+        }
     """
-    svc = calendar_service_for_user(user_id)
+    # `mcp.tool()` 가 MCP wire schema 를 만들 때 required 파라미터가 있으면
+    # 일부 LLM (특히 gemini) 이 인자를 kwargs dict 로 감싸 보내는 사고가 있어,
+    # 시그니처는 all-optional 로 두고 본문에서 명시 검증. 사용자에게 친절한
+    # 메시지로 fallback 없음을 알려 LLM 이 다시 채워 호출하도록.
+    if not window_start or not window_end:
+        raise ValueError(
+            "room_availability 는 window_start 와 window_end 가 반드시 필요. "
+            "사용자 발화의 시각을 ISO 8601 (+09:00) 으로 변환해 두 인자에 채워 호출. "
+            'e.g. window_start="2026-05-13T17:00:00+09:00", '
+            'window_end="2026-05-13T18:00:00+09:00".'
+        )
     start = _parse_time(window_start)
     end = _parse_time(window_end)
-    result = (
-        svc.freebusy()
-        .query(
-            body={
-                "timeMin": start.isoformat(),
-                "timeMax": end.isoformat(),
-                "items": [{"id": a} for a in attendees],
+
+    if rooms:
+        rooms_meta = [
+            {
+                "id": r,
+                "name": r,
+                "capacity": None,
+                "building": None,
+                "floor": None,
+                "description": None,
+            }
+            for r in rooms
+        ]
+    else:
+        rooms_meta = list_rooms(
+            user_id=user_id, min_capacity=min_capacity, query=query
+        )
+    if not rooms_meta:
+        return {
+            "window": {"start": start.isoformat(), "end": end.isoformat()},
+            "free_rooms": [],
+            "busy_rooms": [],
+            "rooms": [],
+        }
+
+    emails = [r["id"] for r in rooms_meta if r.get("id")]
+    by_email = _freebusy_bulk(user_id, emails, start, end)
+
+    rooms_out: list[dict[str, Any]] = []
+    free_names: list[str] = []
+    busy_names: list[str] = []
+    for r in rooms_meta:
+        raw = by_email.get(r["id"], [])
+        # 윈도우 밖 인접 이벤트 (Google freebusy 가 가끔 같이 돌려줌) 는 무시.
+        has_overlap = any(
+            not (b_e <= start or b_s >= end) for b_s, b_e in raw
+        )
+        name = r.get("name") or r["id"]
+        cap = r.get("capacity")
+        label = f"{name} (정원 {cap}명)" if cap else name
+        rooms_out.append(
+            {
+                "room": r["id"],
+                "name": name,
+                "capacity": cap,
+                "building": r.get("building"),
+                "free": not has_overlap,
             }
         )
-        .execute()
+        (free_names if not has_overlap else busy_names).append(label)
+
+    # 시간은 응답 필드로 노출하지 않는다. busy 방의 자세한 일정은 사용자가
+    # 따로 물으면 list_upcoming_meetings 로. (시간 숫자를 LLM 응답에 두면
+    # gemini 계열이 fabricate 하는 사고가 반복됨.)
+    return {
+        "window": {"start": start.isoformat(), "end": end.isoformat()},
+        "free_rooms": free_names,
+        "busy_rooms": busy_names,
+        "rooms": rooms_out,
+    }
+
+
+def _earliest_slot_in_workdays(
+    busy: list[tuple[datetime, datetime]],
+    window_start: datetime,
+    window_end: datetime,
+    duration: timedelta,
+    workday_start_hour: int,
+    workday_end_hour: int,
+    skip_weekends: bool,
+) -> Optional[tuple[datetime, datetime]]:
+    """정렬되지 않아도 되는 busy 목록과 윈도우, 근무시간 제약 안에서
+    duration 짜리 **가장 빠른** 빈 슬롯 한 개 반환. 없으면 None.
+
+    날짜 단위로 쪼개 각 날의 근무시간 [h_start:00, h_end:00] 안에서만 슬롯을
+    찾습니다. 점심 시간 등의 미세 제약은 v1 에서 다루지 않음.
+    """
+    busy_sorted = sorted(busy)
+    cur_day = window_start.astimezone(DEFAULT_TZ).date()
+    end_day = window_end.astimezone(DEFAULT_TZ).date()
+    while cur_day <= end_day:
+        if skip_weekends and cur_day.weekday() >= 5:
+            cur_day += timedelta(days=1)
+            continue
+        day_start = datetime.combine(
+            cur_day, time(workday_start_hour, 0), tzinfo=DEFAULT_TZ
+        )
+        day_end = datetime.combine(
+            cur_day, time(workday_end_hour, 0), tzinfo=DEFAULT_TZ
+        )
+        seg_start = max(day_start, window_start)
+        seg_end = min(day_end, window_end)
+        if seg_end - seg_start < duration:
+            cur_day += timedelta(days=1)
+            continue
+        # 이 segment 와 겹치는 busy 만 clip 해서 sweep
+        day_busy = sorted(
+            (max(b_s, seg_start), min(b_e, seg_end))
+            for b_s, b_e in busy_sorted
+            if b_e > seg_start and b_s < seg_end
+        )
+        cursor = seg_start
+        for b_s, b_e in day_busy:
+            if b_s - cursor >= duration:
+                return cursor, cursor + duration
+            if b_e > cursor:
+                cursor = b_e
+        if seg_end - cursor >= duration:
+            return cursor, cursor + duration
+        cur_day += timedelta(days=1)
+    return None
+
+
+@mcp.tool()
+def find_earliest_meeting_slot(
+    user_id: int,
+    duration_minutes: int = 60,
+    attendees: Optional[list[str]] = None,
+    include_my_calendar: bool = True,
+    min_capacity: Optional[int] = None,
+    query: Optional[str] = None,
+    search_from: Optional[str] = None,
+    search_until: Optional[str] = None,
+    workday_start_hour: int = 9,
+    workday_end_hour: int = 18,
+    skip_weekends: bool = True,
+    top_k: int = 10,
+) -> list[dict[str, Any]]:
+    """**지금 이후 가장 빨리** 회의 가능한 (회의실, 시간대) 후보를 반환.
+
+    "지금부터 가능한 가장 빠른 시간/방" 질문에 답하는 도구. 후보 회의실
+    각각에 대해 (사용자 본인 + 추가 참석자 + 회의실) 일정을 모두 합쳐 첫 빈
+    슬롯을 계산하고, 시작 시각이 빠른 순으로 top_k 개를 돌려줍니다. 가능한
+    슬롯이 없는 방은 결과에서 빠짐.
+
+    Args:
+        duration_minutes: 미팅 길이 (분). 사용자가 "1시간" 이라 했으면 60,
+            "30분" 이면 30. 명시 없으면 60 (기본).
+        attendees: **추가** 참석자 이메일 list (요청자 본인은 넣지 말 것 —
+            include_my_calendar 로 자동 반영). 회의실 이메일도 넣지 말 것 —
+            회의실은 min_capacity / query 로 후보를 정한 다음 자동 합쳐짐.
+        include_my_calendar: True (기본) 면 요청자 본인 primary 캘린더의 일정도
+            제약에 포함. 즉 "내가 들어갈 회의" 가정. 본인이 attendee 가 아닌
+            예약 (대리 예약 등) 일 때만 False.
+        min_capacity, query: 회의실 후보 필터 (list_rooms 와 동일 의미)
+        search_from: 검색 시작 시각 (ISO). None 이면 지금.
+        search_until: 검색 종료 시각 (ISO). None 이면 search_from + 7일.
+        workday_start_hour, workday_end_hour: 근무 시간 (KST, 24h).
+            기본 09:00–18:00. 슬롯 전체가 이 범위 안에 들어가야 함.
+        skip_weekends: 주말 (토/일) 제외. 기본 True.
+        top_k: 반환 개수 상한.
+
+    Returns:
+        [{"room": "<email>", "name": ..., "capacity": ...,
+          "start": ISO, "end": ISO}, ...] — start 빠른 순.
+    """
+    duration = timedelta(minutes=duration_minutes)
+    start_dt = (
+        _parse_time(search_from) if search_from else datetime.now(DEFAULT_TZ)
+    )
+    end_dt = (
+        _parse_time(search_until)
+        if search_until
+        else start_dt + timedelta(days=7)
     )
 
-    # Merge all busy intervals from every attendee into one timeline.
-    busy: list[tuple[datetime, datetime]] = []
-    for cal in result.get("calendars", {}).values():
-        for b in cal.get("busy", []):
-            busy.append((_parse_time(b["start"]), _parse_time(b["end"])))
-    busy.sort()
+    rooms_meta = list_rooms(user_id=user_id, min_capacity=min_capacity, query=query)
+    if not rooms_meta:
+        return []
 
-    # Sweep cursor forward, emit slots whenever the gap is >= duration.
-    duration = timedelta(minutes=duration_minutes)
-    free: list[dict[str, str]] = []
-    cursor = start
-    for b_start, b_end in busy:
-        if b_start - cursor >= duration:
-            free.append(
-                {"start": cursor.isoformat(), "end": (cursor + duration).isoformat()}
-            )
-            if len(free) >= 10:
-                return free
-        cursor = max(cursor, b_end)
-    if len(free) < 10 and end - cursor >= duration:
-        free.append({"start": cursor.isoformat(), "end": (cursor + duration).isoformat()})
-    return free
+    attendee_emails = list(attendees or [])
+    room_emails = [r["id"] for r in rooms_meta if r.get("id")]
+    # "primary" 는 Google API 에서 "이 access_token 의 주인" 의 캘린더. 사용자
+    # 본인 일정 자동 포함은 이 한 줄로 처리됨. by_email dict 의 key 도 "primary"
+    # 그대로 들어옴 — chunk 호출 결과를 그대로 사용.
+    fb_items: list[str] = []
+    if include_my_calendar:
+        fb_items.append("primary")
+    fb_items.extend(attendee_emails)
+    fb_items.extend(room_emails)
+    by_email = _freebusy_bulk(user_id, fb_items, start_dt, end_dt)
+
+    attendee_busy: list[tuple[datetime, datetime]] = []
+    if include_my_calendar:
+        attendee_busy.extend(by_email.get("primary", []))
+    for e in attendee_emails:
+        attendee_busy.extend(by_email.get(e, []))
+
+    candidates: list[dict[str, Any]] = []
+    for r in rooms_meta:
+        room_busy = by_email.get(r["id"], [])
+        slot = _earliest_slot_in_workdays(
+            attendee_busy + room_busy,
+            start_dt,
+            end_dt,
+            duration,
+            workday_start_hour,
+            workday_end_hour,
+            skip_weekends,
+        )
+        if slot is None:
+            continue
+        s, e_ = slot
+        candidates.append(
+            {
+                "room": r["id"],
+                "name": r.get("name"),
+                "capacity": r.get("capacity"),
+                "building": r.get("building"),
+                "start": s.isoformat(),
+                "end": e_.isoformat(),
+            }
+        )
+
+    # start 빠른 순 정렬. 같은 시각이면 capacity 큰 방 → 이름 순으로. capacity 가
+    # None 인 (수동 등록) 방은 0 으로 취급해 뒤로 미룬다. 정렬 tie 가 흔한 패턴
+    # (회의실 10여 개가 모두 동일 시각부터 비는 경우 — 평일 오후) 이라 안정적인
+    # secondary key 가 없으면 사용자가 원하는 큰 방이 top_k 에서 잘려나간다.
+    candidates.sort(
+        key=lambda c: (
+            c["start"],
+            -(c.get("capacity") or 0),
+            c.get("name") or "",
+        )
+    )
+    return candidates[:top_k]
 
 
 @mcp.tool()

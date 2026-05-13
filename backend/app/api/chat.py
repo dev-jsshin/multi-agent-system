@@ -21,13 +21,16 @@ import uuid
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends
+from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent_core import get_runner, load_agents
 from app.auth import current_user, require_auth
 from app.auth.context import reset_current_user_id, set_current_user_id
+from app.auth.gws import SERVICES, required_gws_services_for
 from app.persistence import RunRecorder, new_run_id, upsert_thread
+from app.persistence.gws_tokens import list_user_services
 from app.persistence.users import UserRow
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -91,6 +94,61 @@ async def chat(
 
         yield {"event": "thread", "data": req.thread_id}
         yield {"event": "run", "data": run_id}
+
+        # Pre-flight — 이 runnable 이 호출할 GWS 도구가 있는데 사용자가 인증
+        # 센터에서 연결을 안 했다면 LLM 을 부르기 전에 멈춘다. 모델 호출 자체를
+        # 피해야 도구 hallucination ("Tool Call: ..." 자연어 위조) 이 안 일어남.
+        required = required_gws_services_for(req.agent)
+        if required:
+            connected_rows = await list_user_services(me.id)
+            connected = {r.service for r in connected_rows}
+            missing = required - connected
+            if missing:
+                missing_payload = [
+                    {
+                        "service": s,
+                        "label": SERVICES[s].label if s in SERVICES else s,
+                    }
+                    for s in sorted(missing)
+                ]
+                message_text = (
+                    "이 에이전트를 사용하려면 인증 센터에서 다음 서비스를 "
+                    "먼저 연결해야 합니다: "
+                    + ", ".join(
+                        SERVICES[s].label for s in sorted(missing) if s in SERVICES
+                    )
+                )
+                payload = {
+                    "type": "auth_required",
+                    "message": message_text,
+                    "missing": missing_payload,
+                    "redirect": "/auth-center",
+                }
+                # 채팅 이력에도 남도록 LangGraph state 에 user 메시지 + auth-required
+                # 마커가 담긴 assistant 메시지를 함께 저장. content 첫 줄에 sentinel +
+                # JSON 페이로드 → `/threads/{id}` reload 시 그 자리에서 같은 카드 렌더.
+                marker = "__AUTH_REQUIRED__" + json.dumps(
+                    {"message": message_text, "missing": missing_payload,
+                     "redirect": "/auth-center"},
+                    ensure_ascii=False,
+                )
+                try:
+                    await runner.aupdate_state(
+                        config,
+                        {
+                            "messages": [
+                                HumanMessage(content=req.message),
+                                AIMessage(content=marker, name=req.agent),
+                            ]
+                        },
+                    )
+                except Exception:  # noqa: BLE001 — 이력 저장 실패해도 알림은 계속
+                    pass
+                yield {"event": "error", "data": json.dumps(payload)}
+                await recorder.finish(status="error", error="auth_required")
+                yield {"event": "done", "data": ""}
+                reset_current_user_id(ctx_token)
+                return
 
         current_leaf: str | None = None
         last_entered_node: str | None = None

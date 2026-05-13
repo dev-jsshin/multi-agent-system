@@ -1,10 +1,47 @@
-# MCP server catalog.
-# Each entry maps a logical server name to launch + connection details.
-# Agents reference servers by these keys via `mcp_servers: [<name>, ...]`
-# in their config.yaml. Tools are loaded once at app startup.
+# MCP server catalog (in-tree, built-in).
 #
-# 외부 MCP 서버는 어드민 UI 또는 POST /mcp 로 동적 등록 (DB 오버레이) —
-# 이 파일은 항상 그 자리에 있어야 하는 in-tree built-in 서버 전용.
-# 현재는 in-tree 서버 없음 (gws_booking / gws_drive 둘 다 DB 등록 운영).
+# Each entry maps a logical server name to launch + connection details.
+# 에이전트는 `mcp_servers: [<name>, ...]` 로 여기 등록된 키를 참조한다.
+# 도구는 부팅 시 한 번 로드됨.
+#
+# 외부/사용자 정의 MCP 서버는 어드민 콘솔 (또는 POST /mcp) 로 동적 등록 — DB 오버레이.
+# 이 파일은 항상 같이 따라가야 하는 in-tree 시스템 서버만.
+#
+# gws_* 서버 — backend 가 spawn 하면서 GWS_BACKEND_URL / GWS_INTERNAL_TOKEN /
+# GWS_SERVICE env 를 자동 주입 (app/mcp/manager.py 참고). 각 server.py 는
+# 그 env 로 backend 의 /auth/gws/internal/token 을 호출해 사용자별 OAuth
+# 토큰을 받아 Google API 호출.
 
-servers: {}
+servers:
+  gws_mail:
+    transport: stdio
+    command: uv
+    args:
+      - run
+      - --directory
+      - ../mcp_servers/gws_mail
+      - python
+      - server.py
+    description: Gmail 검색·읽기·라벨·답장·발송 (사용자별 OAuth)
+
+  gws_drive:
+    transport: stdio
+    command: uv
+    args:
+      - run
+      - --directory
+      - ../mcp_servers/gws_drive
+      - python
+      - server.py
+    description: Google Drive 파일 검색·휴지통 관리·공유 드라이브 (사용자별 OAuth)
+
+  gws_booking:
+    transport: stdio
+    command: uv
+    args:
+      - run
+      - --directory
+      - ../mcp_servers/gws_booking
+      - python
+      - server.py
+    description: 회의실 예약 + Google Calendar 일정 (사용자별 OAuth)

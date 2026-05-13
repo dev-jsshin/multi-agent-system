@@ -74,10 +74,18 @@ export interface ThreadDetail extends ThreadSummary {
   messages: ReplayedMessage[]
 }
 
+export interface AuthRequiredPayload {
+  message: string
+  redirect: string
+  missing?: Array<{ service: string; label: string }>
+}
+
 export interface ReplayedMessage {
   role: 'user' | 'assistant'
   content: string
   agent: string | null
+  /** assistant only — backend 가 pre-flight 차단 시 마커로 넣은 페이로드. */
+  auth_required?: AuthRequiredPayload
 }
 
 export type Role = 'user' | 'assistant'
@@ -100,6 +108,8 @@ export interface ChatMessage {
   content: string
   status: 'streaming' | 'complete' | 'error'
   error?: string
+  /** Backend pre-flight 가 인증 누락으로 차단했을 때의 카드용 페이로드. */
+  authRequired?: AuthRequiredPayload
   toolCalls: ToolCall[]
   createdAt: number
 }

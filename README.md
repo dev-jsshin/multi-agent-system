@@ -48,24 +48,32 @@ multi-agent-system/
 ## Quickstart
 
 ```bash
+# 1) Postgres 16 — docker-compose 가 multi_agent DB + 사용자/볼륨 준비
+docker compose up -d postgres
+
 cd backend
 
-# 의존성 설치 (.venv 자동 생성)
+# 2) 의존성 설치 (.venv 자동 생성)
 uv sync
 
-# API 키 설정 — .env 파일 생성
+# 3) API 키 + 부트스트랩 어드민 — .env 파일 생성
 cat > .env <<'EOF'
 GOOGLE_API_KEY=...
 # ANTHROPIC_API_KEY=...
 # OPENAI_API_KEY=...
 
-# 카탈로그 mutation API 게이트 (Phase 3A). 비어 있으면 mutation 503 반환.
-ADMIN_TOKEN=$(python -c "import secrets;print(secrets.token_urlsafe(32))")
+JWT_SECRET=$(python -c "import secrets;print(secrets.token_urlsafe(48))")
+ADMIN_EMAIL=admin@example.com
+ADMIN_INITIAL_PASSWORD=changeme1234
 EOF
 
-# 개발 서버
+# 4) 개발 서버 — 부팅 시 모든 테이블 init + 첫 어드민 계정 생성
 uv run uvicorn app.main:app --reload
 ```
+
+기본 DSN 은 `postgresql://multi_agent:multi_agent_dev@localhost:5433/multi_agent`
+(docker-compose 와 일치). 다른 Postgres 인스턴스 쓰려면 `.env` 에 `POSTGRES_DSN`
+오버라이드.
 
 백엔드 단독 검증:
 - `http://localhost:8000/health` — 등록된 모델 / 에이전트 목록
@@ -281,7 +289,7 @@ OAuth client 셋업:
 | **동적 카탈로그** | ✅ Phase 3A | YAML+DB 오버레이, ADMIN_TOKEN 게이트, 에이전트·워크플로우·MCP CRUD |
 | **관리자 UI** | ✅ Phase 3B | 별도 admin-frontend (port 5175), 에이전트/워크플로우/MCP/사용자 CRUD 폼 모달, 출처 배지 |
 | **인증/멀티유저** | ✅ Phase 4 (S1~S3) | bcrypt+JWT 쿠키 로그인, role 기반 게이트, 사용자별 GWS OAuth (PKCE + state JWT), 토큰 Fernet 암호화 + Google revoke, MCP 도구 user_id 자동 주입 |
-| Postgres 마이그레이션 | ⏳ Phase 4 Stage 4 | 동시 사용자/horizontal scale 대비. `langgraph-checkpoint-postgres` + asyncpg |
+| **Postgres 마이그레이션** | ✅ Phase 4 Stage 4 | SQLite → Postgres 16 (docker-compose), AsyncPostgresSaver, JSONB, 단일 asyncpg.Pool |
 | 비주얼 워크플로우 편집기 | ⏳ Phase 3C | 드래그&드롭 노드/엣지 편집 |
 | UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
 | 워크플로우 라이브러리 | ⏳ | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

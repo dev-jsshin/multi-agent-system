@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: multi-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: multi_agent
+      POSTGRES_USER: multi_agent
+      POSTGRES_PASSWORD: multi_agent_dev
+    ports:
+      # 호스트 5432 가 이미 다른 Postgres 에 잡혀있을 수 있어 5433 으로 노출.
+      # POSTGRES_DSN 도 그에 맞춰 .env 또는 코드 기본값에서 정렬.
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U multi_agent -d multi_agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

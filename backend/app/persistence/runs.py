@@ -1,13 +1,11 @@
 """Per-turn execution log ("run").
 
 A *thread* is the long-lived conversation; a *run* is one user-message →
-final-response cycle inside that thread. Each run records the agent
-that handled it, totals (input/output tokens, tool calls, node visits,
-duration), final status, and a compact JSON event timeline. The trace
-inspector / runs page reads from here.
+final-response cycle inside that thread. 각 run 은 처리한 agent, 토큰/도구/
+노드 누적치, 최종 status, 그리고 컴팩트한 JSON 이벤트 타임라인을 기록.
+트레이스 인스펙터 / runs 페이지가 여기서 읽는다.
 
-Kept deliberately separate from `threads` so the sidebar listing stays
-cheap (it doesn't need per-turn detail).
+`threads` 와 분리해 사이드바 listing 이 가볍게 유지되도록.
 """
 from __future__ import annotations
 
@@ -16,41 +14,37 @@ import time
 import uuid
 from typing import Any
 
-import aiosqlite
-
-from app.persistence.threads import DB_PATH
-
-CREATE_RUNS_SQL = """
-CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY,
-  thread_id TEXT NOT NULL,
-  agent TEXT NOT NULL,
-  user_message TEXT NOT NULL,
-  started_at REAL NOT NULL,
-  ended_at REAL,
-  duration_ms INTEGER,
-  status TEXT NOT NULL,
-  input_tokens INTEGER NOT NULL DEFAULT 0,
-  output_tokens INTEGER NOT NULL DEFAULT 0,
-  tool_calls INTEGER NOT NULL DEFAULT 0,
-  node_visits INTEGER NOT NULL DEFAULT 0,
-  error TEXT,
-  events TEXT NOT NULL DEFAULT '[]'
-);
-"""
-
-CREATE_RUNS_INDEXES = [
-    "CREATE INDEX IF NOT EXISTS runs_thread_idx ON runs(thread_id, started_at DESC);",
-    "CREATE INDEX IF NOT EXISTS runs_started_idx ON runs(started_at DESC);",
-]
+from app.db import acquire
 
 
 async def init_runs() -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(CREATE_RUNS_SQL)
-        for sql in CREATE_RUNS_INDEXES:
-            await db.execute(sql)
-        await db.commit()
+    async with acquire() as conn:
+        await conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS runs (
+              id            TEXT PRIMARY KEY,
+              thread_id     TEXT NOT NULL,
+              agent         TEXT NOT NULL,
+              user_message  TEXT NOT NULL,
+              started_at    DOUBLE PRECISION NOT NULL,
+              ended_at      DOUBLE PRECISION,
+              duration_ms   BIGINT,
+              status        TEXT NOT NULL,
+              input_tokens  BIGINT NOT NULL DEFAULT 0,
+              output_tokens BIGINT NOT NULL DEFAULT 0,
+              tool_calls    BIGINT NOT NULL DEFAULT 0,
+              node_visits   BIGINT NOT NULL DEFAULT 0,
+              error         TEXT,
+              events        JSONB NOT NULL DEFAULT '[]'::jsonb
+            )
+            """
+        )
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS runs_thread_idx ON runs(thread_id, started_at DESC)"
+        )
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS runs_started_idx ON runs(started_at DESC)"
+        )
 
 
 def new_run_id() -> str:
@@ -60,10 +54,9 @@ def new_run_id() -> str:
 class RunRecorder:
     """Accumulates metrics + events for a single in-flight run.
 
-    Constructed at the start of a /chat request, updated as LangGraph
-    events stream in, and `finish()`-ed on completion or abort. State
-    lives in memory until persisted; a single insert + final update
-    keeps the write path cheap.
+    `/chat` 요청 시작 시 생성, LangGraph 이벤트가 들어올 때마다 누적, 완료/취소
+    시 `finish()`. 상태는 메모리에 있다가 finish 에서 한 번에 update.
+    한 번 INSERT + 한 번 UPDATE 로 write 경로 최소화.
     """
 
     def __init__(
@@ -88,20 +81,18 @@ class RunRecorder:
 
     async def begin(self) -> None:
         try:
-            async with aiosqlite.connect(DB_PATH) as db:
-                await db.execute(
-                    "INSERT INTO runs "
-                    "(id, thread_id, agent, user_message, started_at, status) "
-                    "VALUES (?, ?, ?, ?, ?, 'running')",
-                    (
-                        self.id,
-                        self.thread_id,
-                        self.agent,
-                        self.user_message,
-                        self.started_at,
-                    ),
+            async with acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO runs (id, thread_id, agent, user_message, started_at, status)
+                    VALUES ($1, $2, $3, $4, $5, 'running')
+                    """,
+                    self.id,
+                    self.thread_id,
+                    self.agent,
+                    self.user_message,
+                    self.started_at,
                 )
-                await db.commit()
             self._inserted = True
         except Exception:  # noqa: BLE001 — run logging must never break the stream
             pass
@@ -153,28 +144,27 @@ class RunRecorder:
         ended_at = time.time()
         duration_ms = int((ended_at - self.started_at) * 1000)
         try:
-            async with aiosqlite.connect(DB_PATH) as db:
-                await db.execute(
-                    "UPDATE runs SET "
-                    "ended_at=?, duration_ms=?, status=?, "
-                    "input_tokens=?, output_tokens=?, "
-                    "tool_calls=?, node_visits=?, "
-                    "error=?, events=? "
-                    "WHERE id=?",
-                    (
-                        ended_at,
-                        duration_ms,
-                        status,
-                        self.input_tokens,
-                        self.output_tokens,
-                        self.tool_calls,
-                        self.node_visits,
-                        error,
-                        json.dumps(self._events, ensure_ascii=False),
-                        self.id,
-                    ),
+            async with acquire() as conn:
+                await conn.execute(
+                    """
+                    UPDATE runs SET
+                      ended_at = $1, duration_ms = $2, status = $3,
+                      input_tokens = $4, output_tokens = $5,
+                      tool_calls = $6, node_visits = $7,
+                      error = $8, events = $9::jsonb
+                    WHERE id = $10
+                    """,
+                    ended_at,
+                    duration_ms,
+                    status,
+                    self.input_tokens,
+                    self.output_tokens,
+                    self.tool_calls,
+                    self.node_visits,
+                    error,
+                    json.dumps(self._events, ensure_ascii=False),
+                    self.id,
                 )
-                await db.commit()
         except Exception:  # noqa: BLE001
             pass
 
@@ -189,42 +179,45 @@ async def list_runs(
     clauses: list[str] = []
     params: list[Any] = []
     if thread_id:
-        clauses.append("thread_id = ?")
+        clauses.append(f"thread_id = ${len(params) + 1}")
         params.append(thread_id)
     if agent:
-        clauses.append("agent = ?")
+        clauses.append(f"agent = ${len(params) + 1}")
         params.append(agent)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute(
-            "SELECT id, thread_id, agent, user_message, started_at, ended_at, "
-            "duration_ms, status, input_tokens, output_tokens, "
-            "tool_calls, node_visits, error "
-            f"FROM runs {where} "
-            "ORDER BY started_at DESC LIMIT ?",
-            (*params, limit),
-        ) as cur:
-            rows = await cur.fetchall()
+    params.append(limit)
+    sql = (
+        "SELECT id, thread_id, agent, user_message, started_at, ended_at, "
+        "duration_ms, status, input_tokens, output_tokens, "
+        "tool_calls, node_visits, error "
+        f"FROM runs {where} ORDER BY started_at DESC LIMIT ${len(params)}"
+    )
+    async with acquire() as conn:
+        rows = await conn.fetch(sql, *params)
     return [dict(r) for r in rows]
 
 
 async def get_run(run_id: str) -> dict[str, Any] | None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute(
-            "SELECT id, thread_id, agent, user_message, started_at, ended_at, "
-            "duration_ms, status, input_tokens, output_tokens, "
-            "tool_calls, node_visits, error, events "
-            "FROM runs WHERE id = ?",
-            (run_id,),
-        ) as cur:
-            row = await cur.fetchone()
+    async with acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, thread_id, agent, user_message, started_at, ended_at,
+                   duration_ms, status, input_tokens, output_tokens,
+                   tool_calls, node_visits, error, events
+            FROM runs WHERE id = $1
+            """,
+            run_id,
+        )
     if not row:
         return None
     out = dict(row)
-    try:
-        out["events"] = json.loads(out.get("events") or "[]")
-    except Exception:  # noqa: BLE001
+    # JSONB → Python list/dict 가 asyncpg 에서 자동 변환. str 인 경우 fallback.
+    events = out.get("events")
+    if isinstance(events, str):
+        try:
+            out["events"] = json.loads(events)
+        except Exception:  # noqa: BLE001
+            out["events"] = []
+    elif events is None:
         out["events"] = []
     return out

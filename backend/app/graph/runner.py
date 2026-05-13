@@ -19,7 +19,7 @@ compiler outputs to publish a `/graph/<name>` snapshot for the trace UI.
 """
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import cache
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
@@ -36,7 +36,7 @@ from app.workflow.schema import (
     WorkflowDef,
 )
 
-# Default to in-memory; the FastAPI lifespan swaps in an AsyncSqliteSaver
+# Default to in-memory; the FastAPI lifespan swaps in an AsyncPostgresSaver
 # at startup so threads survive restarts. All compiled graphs cache the
 # checkpointer reference, so swapping at runtime requires invalidating
 # the cache — see `set_checkpointer`.
@@ -58,7 +58,7 @@ def current_checkpointer() -> BaseCheckpointSaver:
     return _checkpointer
 
 
-@lru_cache(maxsize=None)
+@cache
 def get_workflow(name: str) -> CompiledStateGraph:
     """Resolve a name → compiled graph. Workflows win on collision."""
     workflows = load_workflows()
