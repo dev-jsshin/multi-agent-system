@@ -10,9 +10,11 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import sys
+import time
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -26,12 +28,16 @@ from app.auth.gws import (
     get_active_credentials,
     get_authorization_url,
     handle_callback,
+    revoke_token,
 )
 from app.persistence.gws_tokens import (
     delete_gws_token,
+    get_refresh_token_raw,
     list_user_services,
 )
 from app.persistence.users import UserRow
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth/gws", tags=["gws"])
 
@@ -139,15 +145,33 @@ async def internal_token(
     (refresh 처리된) access_token. 사용자가 그 service 를 연결한 적 없으면 404.
     """
     if not secrets.compare_digest(x_internal_token, INTERNAL_GWS_TOKEN):
+        # 운영 추적: 잘못된 토큰 시도는 침해 가능성. WARNING.
+        logger.warning(
+            "gws.internal_token: bad internal token (user_id=%d, service=%s)",
+            user_id,
+            service,
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     _service_or_404(service)
     creds = await get_active_credentials(user_id, service)
     if not creds or not creds.token:
+        logger.info(
+            "gws.internal_token: not connected (user_id=%d, service=%s)",
+            user_id,
+            service,
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"User {user_id} has not connected '{service}'.",
         )
     expiry = creds.expiry.timestamp() if creds.expiry else 0.0
+    # 토큰 발급 audit — MCP 가 누구의 어떤 토큰을 언제 가져갔는지 추적.
+    logger.info(
+        "gws.internal_token: issued (user_id=%d, service=%s, expires_in=%ds)",
+        user_id,
+        service,
+        int(max(0, expiry - time.time())),
+    )
     return InternalTokenResponse(
         access_token=creds.token,
         token_expiry=expiry,
@@ -157,12 +181,20 @@ async def internal_token(
 
 @router.delete("/{service}", status_code=status.HTTP_204_NO_CONTENT)
 async def disconnect(service: str, me: UserRow = Depends(require_auth)) -> None:
-    """연결 해제. Google 측 revoke 까지 하려면 별도 호출이 필요하지만, 우선 DB
-    토큰을 지우면 우리 시스템에서는 그 사용자 서비스가 비활성화된다."""
+    """연결 해제. Google 측에 revoke 까지 호출해 토큰을 완전 무효화한 뒤 DB 행
+    제거. revoke 가 네트워크 등으로 실패해도 DB 삭제는 진행 — best-effort."""
     _service_or_404(service)
+    rt = await get_refresh_token_raw(me.id, service)
+    revoked = revoke_token(rt) if rt else False
     deleted = await delete_gws_token(me.id, service)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Not connected: {service}")
+    logger.info(
+        "gws.disconnect: (user_id=%d, service=%s, google_revoked=%s)",
+        me.id,
+        service,
+        revoked,
+    )
 
 
 def _service_or_404(service: str) -> GWSServiceSpec:

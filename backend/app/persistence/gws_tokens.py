@@ -1,9 +1,17 @@
-"""GWS OAuth 토큰 저장소.
+"""GWS OAuth 토큰 저장소 (at-rest 암호화 포함).
 
-(user_id, service) 키로 access/refresh 토큰을 저장한다. 같은 사용자가
-서비스마다 따로 동의 (mail / calendar / drive / booking) 할 수 있으므로
-service 차원을 분리. refresh_token 은 첫 동의 때만 내려오는 경우가 많아
-update 때 None 이면 기존 값을 유지한다 (`upsert_gws_token` 참고).
+(user_id, service) 키. 같은 사용자가 서비스마다 따로 동의 (mail / calendar /
+drive / booking) 할 수 있으므로 service 차원을 분리. refresh_token 은 첫 동의
+때만 내려오는 경우가 많아 update 때 None 이면 기존 값을 유지한다.
+
+Stage 3 변경:
+    - access_token / refresh_token 은 Fernet 으로 application-level 암호화.
+      DB 파일이 유출돼도 키 없이 사용 불가.
+    - client_id / client_secret / token_uri 컬럼 제거 — 사용자별로 같은 값을
+      매번 복제할 이유 없음. backend config (`app.auth.gws._client_info`) 에서
+      한 번만 읽어 사용.
+    - 기존 (Stage 2) 평문 row 는 decrypt 실패 → 그 사용자는 "재인증 필요"
+      상태로 자연 전환 (`get_gws_token` 이 None 반환).
 """
 from __future__ import annotations
 
@@ -14,9 +22,10 @@ from pathlib import Path
 import aiosqlite
 from pydantic import BaseModel
 
+from app.auth.secret_store import decrypt_str, encrypt_str
+
 DB_PATH = Path("var/state.db")
 
-# 화면/엔드포인트에서 다루는 서비스 키 — 우리 MCP 폴더 이름과 같아 (gws_*) 매핑이 쉬움.
 GWSService = str  # 'mail' | 'calendar' | 'drive' | 'booking'
 
 
@@ -27,9 +36,6 @@ class GWSTokenRow(BaseModel):
     refresh_token: str | None
     token_expiry: float
     scopes: list[str]
-    token_uri: str
-    client_id: str
-    client_secret: str
     updated_at: float
 
 
@@ -50,9 +56,6 @@ async def init_gws_tokens() -> None:
                 refresh_token  TEXT,
                 token_expiry   REAL NOT NULL,
                 scopes         TEXT NOT NULL,
-                token_uri      TEXT NOT NULL,
-                client_id      TEXT NOT NULL,
-                client_secret  TEXT NOT NULL,
                 updated_at     REAL NOT NULL,
                 PRIMARY KEY (user_id, service),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -60,20 +63,32 @@ async def init_gws_tokens() -> None:
             CREATE INDEX IF NOT EXISTS idx_gws_user ON user_gws_tokens(user_id);
             """
         )
+        # Stage 3 마이그레이션 — Stage 2 의 client_id/client_secret/token_uri 컬럼이
+        # 있으면 그대로 둬도 INSERT 시 사용 안 되므로 정적 schema 와 호환된다.
+        # SQLite 는 DROP COLUMN 이 3.35+ 라 강제 제거는 안 함. 사용자 데이터 보존.
         await conn.commit()
 
 
-def _row(r: aiosqlite.Row) -> GWSTokenRow:
+def _row_to_model(r: aiosqlite.Row) -> GWSTokenRow | None:
+    """평문화 후 모델 변환. decrypt 실패 (Stage 2 평문 / 키 mismatch) 면 None
+    — 호출자는 "이 사용자는 미연결" 로 해석하고 재인증을 유도."""
+    enc_access = r["access_token"]
+    enc_refresh = r["refresh_token"]
+    access = decrypt_str(enc_access) if enc_access else None
+    if access is None:
+        return None
+    refresh: str | None = None
+    if enc_refresh:
+        refresh = decrypt_str(enc_refresh)
+        # refresh decrypt 실패라도 access 가 살아있으면 일단 통과 (잠시는 동작,
+        # 만료 시 자연스럽게 재인증 유도됨). access decrypt 실패와 구분.
     return GWSTokenRow(
         user_id=r["user_id"],
         service=r["service"],
-        access_token=r["access_token"],
-        refresh_token=r["refresh_token"],
+        access_token=access,
+        refresh_token=refresh,
         token_expiry=r["token_expiry"],
         scopes=json.loads(r["scopes"]) if r["scopes"] else [],
-        token_uri=r["token_uri"],
-        client_id=r["client_id"],
-        client_secret=r["client_secret"],
         updated_at=r["updated_at"],
     )
 
@@ -87,10 +102,11 @@ async def get_gws_token(user_id: int, service: str) -> GWSTokenRow | None:
             (user_id, service),
         )
         row = await cur.fetchone()
-    return _row(row) if row else None
+    return _row_to_model(row) if row else None
 
 
 async def list_user_services(user_id: int) -> list[GWSTokenRow]:
+    """평문화 가능한 행만 반환. decrypt 실패 row 는 미연결로 간주 (조용히 skip)."""
     _ensure_dir()
     async with aiosqlite.connect(DB_PATH) as conn:
         conn.row_factory = aiosqlite.Row
@@ -99,7 +115,12 @@ async def list_user_services(user_id: int) -> list[GWSTokenRow]:
             (user_id,),
         )
         rows = await cur.fetchall()
-    return [_row(r) for r in rows]
+    out: list[GWSTokenRow] = []
+    for r in rows:
+        m = _row_to_model(r)
+        if m:
+            out.append(m)
+    return out
 
 
 async def upsert_gws_token(
@@ -110,48 +131,42 @@ async def upsert_gws_token(
     refresh_token: str | None,
     token_expiry: float,
     scopes: list[str],
-    token_uri: str,
-    client_id: str,
-    client_secret: str,
 ) -> None:
-    """업서트. refresh_token 이 None 이면 기존 값을 보존 — Google 은 두번째
-    이후 동의에서 refresh_token 을 안 내려주는 경우가 흔하다."""
+    """업서트. refresh_token 이 None 이면 기존 (암호화된) 값을 보존 — Google 은
+    두번째 이후 동의에서 refresh_token 을 안 내려주는 경우가 흔하다."""
     _ensure_dir()
     now = time.time()
+    enc_access = encrypt_str(access_token)
+    enc_refresh = encrypt_str(refresh_token) if refresh_token else None
     async with aiosqlite.connect(DB_PATH) as conn:
         existing = await conn.execute(
             "SELECT refresh_token FROM user_gws_tokens WHERE user_id = ? AND service = ?",
             (user_id, service),
         )
         existing_row = await existing.fetchone()
-        rt = refresh_token or (existing_row[0] if existing_row else None)
+        # 기존 ciphertext 그대로 보존.
+        rt_to_store = enc_refresh or (existing_row[0] if existing_row else None)
 
         await conn.execute(
             """
             INSERT INTO user_gws_tokens (
                 user_id, service, access_token, refresh_token,
-                token_expiry, scopes, token_uri, client_id, client_secret, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                token_expiry, scopes, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, service) DO UPDATE SET
                 access_token = excluded.access_token,
                 refresh_token = COALESCE(excluded.refresh_token, refresh_token),
                 token_expiry = excluded.token_expiry,
                 scopes = excluded.scopes,
-                token_uri = excluded.token_uri,
-                client_id = excluded.client_id,
-                client_secret = excluded.client_secret,
                 updated_at = excluded.updated_at
             """,
             (
                 user_id,
                 service,
-                access_token,
-                rt,
+                enc_access,
+                rt_to_store,
                 token_expiry,
                 json.dumps(scopes),
-                token_uri,
-                client_id,
-                client_secret,
                 now,
             ),
         )
@@ -164,6 +179,7 @@ async def update_access_token(
     """Refresh 흐름에서 새 access_token 만 갱신."""
     _ensure_dir()
     now = time.time()
+    enc_access = encrypt_str(access_token)
     async with aiosqlite.connect(DB_PATH) as conn:
         await conn.execute(
             """
@@ -171,9 +187,25 @@ async def update_access_token(
                SET access_token = ?, token_expiry = ?, updated_at = ?
              WHERE user_id = ? AND service = ?
             """,
-            (access_token, token_expiry, now, user_id, service),
+            (enc_access, token_expiry, now, user_id, service),
         )
         await conn.commit()
+
+
+async def get_refresh_token_raw(user_id: int, service: str) -> str | None:
+    """revoke 호출에 필요한 평문 refresh_token. revoke 후 즉시 삭제 흐름.
+    실패 시 None — revoke 는 best-effort 이므로 호출자가 무시해도 됨."""
+    _ensure_dir()
+    async with aiosqlite.connect(DB_PATH) as conn:
+        conn.row_factory = aiosqlite.Row
+        cur = await conn.execute(
+            "SELECT refresh_token FROM user_gws_tokens WHERE user_id = ? AND service = ?",
+            (user_id, service),
+        )
+        row = await cur.fetchone()
+    if not row or not row["refresh_token"]:
+        return None
+    return decrypt_str(row["refresh_token"])
 
 
 async def delete_gws_token(user_id: int, service: str) -> bool:

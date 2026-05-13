@@ -225,13 +225,21 @@ curl -X POST http://localhost:8000/agents \
 
 ### Phase 3B — 관리자 UI
 
-콘솔 좌측 사이드바 하단의 방패 아이콘 → 모달에서 ADMIN_TOKEN 입력. 로그인 후 에이전트·도구 섹션에 **+ 새로 만들기 / 수정 / 삭제** 액션이 노출된다 (행 우측 + 페이지 헤더 우측). 토큰은 브라우저 localStorage 에만 저장되며 다른 탭과도 동기화된다.
+관리자 페이지 (`admin-frontend`, dev 5175) 는 user-frontend 와 별도 프로젝트로 분리되어, 로그인 시 `role=admin` 만 접근 가능하다. 에이전트 / 워크플로우 / MCP / 사용자 4섹션 모두 CRUD 폼 모달을 제공.
 
-각 행은 `내장` (YAML 정의) / `사용자` (DB 정의) 배지로 출처를 구분한다. 내장 항목은 삭제 불가지만, 같은 이름으로 새 사용자 정의 항목을 만들면 DB 가 우선 적용되어 동작이 덮어써진다 — 코드 변경 없이 built-in 을 패치하는 경로.
+각 행은 `yaml` (빌트인) / `db` (사용자 정의) 배지로 출처를 구분한다. 빌트인은 삭제 불가지만, 같은 이름으로 새 DB 항목을 만들면 DB 가 우선 적용되어 동작이 덮어써진다 — 코드 변경 없이 built-in 을 패치하는 경로.
 
-워크플로우 편집은 Phase 3C 비주얼 편집기에서 다룰 예정이라 3B 의 폼 모달에는 포함되지 않는다. 그 전까지는 위 표의 `/workflows` API 를 직접 호출.
+### Phase 4 — 멀티유저 + 외부 OAuth
 
-> Phase 4 에서 ADMIN_TOKEN 게이트는 실제 사용자 인증 + RBAC 으로 대체된다. 외부 사용자에게 배포할 때까지의 임시 안전장치다.
+ADMIN_TOKEN Bearer 게이트는 **Phase 4 에서 완전히 제거**되었다. 이제 모든 API 는 이메일+비밀번호 로그인으로 발급되는 httpOnly JWT 쿠키 (`auth_token`) 로 인증되고, `role` (admin / user) 에 따라 mutation API 를 가드한다.
+
+- **Stage 1** — 사용자 테이블 (`users`), bcrypt 해시 + JWT 세션, 부팅 시 첫 admin 자동 생성, 관리자 콘솔 분리. 인증 센터 (`/auth-center`) 에서 사용자가 본인 Google Workspace (Gmail / Calendar / Drive / 회의실) 에 OAuth 동의 → backend 가 사용자별 토큰 보관.
+- **Stage 2** — 채팅 요청 시점에 ContextVar 로 `user_id` 를 set, MCP 도구 wrapper (`app/mcp/gws_token_injector.py`) 가 그 값을 invoke 시점에 자동 주입해 LLM 에게는 노출하지 않음. MCP subprocess 는 `GET /auth/gws/internal/token` (X-Internal-Token 헤더) 으로 사용자별 access_token 을 호출 시마다 fetch — 그래서 한 backend 인스턴스에서 여러 사용자가 동시에 자기 Gmail/Drive 에 접근.
+- **Stage 3 (security hardening)** — OAuth 토큰은 SQLite 에 Fernet 으로 application-level 암호화 저장 (`app/auth/secret_store.py`, 키는 `GWS_TOKEN_KEY` 또는 `JWT_SECRET` HKDF 파생). 연결 해제 시 `https://oauth2.googleapis.com/revoke` 를 호출해 Google 측에서도 즉시 무효화. `client_secret` 은 backend config 에서 한 번만 읽고 DB 행에는 둠. 3 개 GWS MCP 서버의 토큰 클라이언트는 `mcp_servers/_gws_common/gws_common/auth_client.py` 단일 모듈로 통합 (각 서버의 `auth.py` 는 SCOPES 와 service factory 정의만 ~15줄).
+
+OAuth client 셋업:
+- Google Cloud Console → **OAuth 2.0 Client ID — Web application** (권장). Authorized redirect URI 에 `http://localhost:8000/auth/gws/callback` 등록. 다운로드한 JSON 을 `backend/config/gws_credentials.json` 으로 저장하거나 `GWS_OAUTH_CREDENTIALS_FILE` 로 경로 지정.
+- 또는 **Desktop ('installed')** 클라이언트 — redirect URI 사전 등록 불필요. 백엔드가 자동으로 loopback (`http://127.0.0.1:8000/auth/gws/callback`) 을 사용해 Google 의 Desktop 정책으로 통과시킨다. 기존 `mcp_servers/gws_*/credentials.json` 도 fallback 으로 검색됨.
 
 ## 사내 에이전트 붙이기 (External agents)
 
@@ -271,8 +279,9 @@ curl -X POST http://localhost:8000/agents \
 | **관측성** | ✅ v1 | per-turn `runs` 테이블 + 이벤트 타임라인, 분석 대시보드 |
 | **지식 베이스** | ✅ v1 | SQLite 벡터 스토어 + 자동 `search_<kb>` 도구 |
 | **동적 카탈로그** | ✅ Phase 3A | YAML+DB 오버레이, ADMIN_TOKEN 게이트, 에이전트·워크플로우·MCP CRUD |
-| **관리자 UI** | ✅ Phase 3B | 사이드바 토큰 로그인, 에이전트·MCP 폼 모달, 출처 배지, 행 단위 수정·삭제 |
+| **관리자 UI** | ✅ Phase 3B | 별도 admin-frontend (port 5175), 에이전트/워크플로우/MCP/사용자 CRUD 폼 모달, 출처 배지 |
+| **인증/멀티유저** | ✅ Phase 4 (S1~S3) | bcrypt+JWT 쿠키 로그인, role 기반 게이트, 사용자별 GWS OAuth (PKCE + state JWT), 토큰 Fernet 암호화 + Google revoke, MCP 도구 user_id 자동 주입 |
+| Postgres 마이그레이션 | ⏳ Phase 4 Stage 4 | 동시 사용자/horizontal scale 대비. `langgraph-checkpoint-postgres` + asyncpg |
 | 비주얼 워크플로우 편집기 | ⏳ Phase 3C | 드래그&드롭 노드/엣지 편집 |
-| 인증/멀티유저 | ⏳ Phase 4 | SSO, 워크스페이스, RBAC — ADMIN_TOKEN 임시 게이트 대체 |
 | UX 폴리시 | ⏳ | 다크모드, syntax highlighting, 메시지 편집/재실행, 모바일 |
 | 워크플로우 라이브러리 | ⏳ | 워크플로우 저장/공유/복제, 템플릿, 버전관리 |

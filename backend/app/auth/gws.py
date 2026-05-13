@@ -259,7 +259,6 @@ async def handle_callback(code: str, state: str) -> tuple[int, str]:
 
     creds: Credentials = flow.credentials
     expiry = creds.expiry.timestamp() if creds.expiry else time.time() + 3600
-    client_id, client_secret, token_uri = _client_info()
     # Google 이 실제로 발급한 scope 를 저장 (요청 scope 가 아니라). incremental
     # authorization 으로 과거 동의된 scope 들이 함께 내려올 수 있으므로 그대로 보존.
     granted_scopes = list(creds.scopes or spec.scopes)
@@ -271,26 +270,28 @@ async def handle_callback(code: str, state: str) -> tuple[int, str]:
         refresh_token=creds.refresh_token,
         token_expiry=expiry,
         scopes=granted_scopes,
-        token_uri=token_uri,
-        client_id=client_id,
-        client_secret=client_secret,
     )
     return user_id, service
 
 
 async def get_active_credentials(user_id: int, service: str) -> Credentials | None:
     """저장된 토큰을 Credentials 로 복원. 만료 임박/만료면 refresh + DB 업데이트.
-    None 이면 사용자가 아직 그 서비스 연결을 하지 않은 것."""
+    None 이면 사용자가 아직 그 서비스 연결을 하지 않은 것 (또는 decrypt 실패).
+
+    client_id / client_secret / token_uri 는 backend config 에서 매번 로드 —
+    토큰 row 에는 사용자별 정보만 두고 공통 client 자격증명은 중복 저장하지 않는다.
+    """
     row = await get_gws_token(user_id, service)
     if not row:
         return None
 
+    client_id, client_secret, token_uri = _client_info()
     creds = Credentials(
         token=row.access_token,
         refresh_token=row.refresh_token,
-        token_uri=row.token_uri,
-        client_id=row.client_id,
-        client_secret=row.client_secret,
+        token_uri=token_uri,
+        client_id=client_id,
+        client_secret=client_secret,
         scopes=row.scopes,
     )
 
@@ -309,3 +310,33 @@ async def get_active_credentials(user_id: int, service: str) -> Credentials | No
             token_expiry=new_expiry,
         )
     return creds
+
+
+# ───────── revoke ─────────
+
+
+_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+
+
+def revoke_token(token: str) -> bool:
+    """Google 측에서 토큰을 즉시 무효화. 성공/이미 만료/이미 revoke 모두 True 로
+    취급 — 호출자는 best-effort 로만 사용. 네트워크 실패 등은 False."""
+    import urllib.error  # 지연 import — top-level 의존 늘리지 않음
+    import urllib.parse
+    import urllib.request
+
+    data = urllib.parse.urlencode({"token": token}).encode()
+    req = urllib.request.Request(
+        _REVOKE_URL,
+        data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status in (200, 204)
+    except urllib.error.HTTPError as e:
+        # 400 = invalid_token (이미 만료/revoke). 그 외 4xx 도 결과적으로 무효 상태.
+        return e.code in (400, 401)
+    except urllib.error.URLError:
+        return False

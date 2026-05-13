@@ -1,0 +1,15 @@
+[project]
+name = "gws-common"
+version = "0.1.0"
+description = "GWS MCP 서버 공통 — backend 의 /auth/gws/internal/token 에서 사용자별 OAuth 토큰을 받아오는 클라이언트."
+requires-python = ">=3.12"
+dependencies = [
+    "google-auth>=2.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["gws_common"]
