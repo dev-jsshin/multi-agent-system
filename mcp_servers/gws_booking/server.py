@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
-from auth import calendar_service, directory_service
+from auth import calendar_service_for_user, directory_service_for_user
 
 load_dotenv()
 
@@ -115,6 +115,7 @@ def _rooms_from_env() -> list[dict[str, Any]]:
 
 @mcp.tool()
 def list_rooms(
+    user_id: int,
     min_capacity: Optional[int] = None,
     query: Optional[str] = None,
     include_other_buildings: bool = False,
@@ -139,7 +140,7 @@ def list_rooms(
     """
     rooms_raw: list[dict[str, Any]]
     try:
-        svc = directory_service()
+        svc = directory_service_for_user(user_id)
         result = (
             svc.resources()
             .calendars()
@@ -191,6 +192,7 @@ def list_rooms(
 
 @mcp.tool()
 def list_upcoming_meetings(
+    user_id: int,
     days: int = 7,
     calendar_id: str = "primary",
     max_results: int = 50,
@@ -202,7 +204,7 @@ def list_upcoming_meetings(
         calendar_id: 어느 캘린더 (기본 "primary" = 본인). 회의실 이메일을 넣으면 그 방의 일정.
         max_results: 최대 반환 건수 (기본 50, 최대 2500)
     """
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     now = datetime.now(timezone.utc)
     end = now + timedelta(days=days)
     events = (
@@ -221,15 +223,16 @@ def list_upcoming_meetings(
 
 
 @mcp.tool()
-def get_meeting(event_id: str, calendar_id: str = "primary") -> dict[str, Any]:
+def get_meeting(user_id: int, event_id: str, calendar_id: str = "primary") -> dict[str, Any]:
     """특정 일정의 상세 정보."""
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     e = svc.events().get(calendarId=calendar_id, eventId=event_id).execute()
     return _event_to_dict(e)
 
 
 @mcp.tool()
 def find_free_slot(
+    user_id: int,
     attendees: list[str],
     duration_minutes: int,
     window_start: str,
@@ -246,7 +249,7 @@ def find_free_slot(
     Returns:
         [{"start": ISO, "end": ISO}, ...] — 가용 슬롯 최대 10개, 빠른 순.
     """
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     start = _parse_time(window_start)
     end = _parse_time(window_end)
     result = (
@@ -287,6 +290,7 @@ def find_free_slot(
 
 @mcp.tool()
 def create_meeting(
+    user_id: int,
     title: str,
     start_time: str,
     end_time: str,
@@ -310,7 +314,7 @@ def create_meeting(
     Returns:
         생성된 이벤트 상세 + html_link (Google Calendar 웹 링크)
     """
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     body: dict[str, Any] = {
         "summary": title,
         "start": {"dateTime": _parse_time(start_time).isoformat()},
@@ -334,6 +338,7 @@ def create_meeting(
 
 @mcp.tool()
 def update_meeting(
+    user_id: int,
     event_id: str,
     title: Optional[str] = None,
     start_time: Optional[str] = None,
@@ -352,7 +357,7 @@ def update_meeting(
         - 빈 문자열 ""    → 회의실 제거 (참석자만 유지)
         - None            → 회의실 그대로
     """
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     existing = svc.events().get(calendarId=calendar_id, eventId=event_id).execute()
 
     patch: dict[str, Any] = {}
@@ -405,12 +410,13 @@ def update_meeting(
 
 @mcp.tool()
 def cancel_meeting(
+    user_id: int,
     event_id: str,
     calendar_id: str = "primary",
     send_updates: str = "all",
 ) -> dict[str, str]:
     """일정 취소 (실제로는 Google Calendar 의 delete). 참석자에게 send_updates 정책대로 알림."""
-    svc = calendar_service()
+    svc = calendar_service_for_user(user_id)
     svc.events().delete(
         calendarId=calendar_id, eventId=event_id, sendUpdates=send_updates
     ).execute()

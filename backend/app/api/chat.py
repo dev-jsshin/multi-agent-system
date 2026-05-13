@@ -18,15 +18,17 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent_core import get_runner, load_agents
-from app.auth import require_auth
+from app.auth import current_user, require_auth
+from app.auth.context import reset_current_user_id, set_current_user_id
 from app.persistence import RunRecorder, new_run_id, upsert_thread
+from app.persistence.users import UserRow
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -43,7 +45,9 @@ class ChatRequest(BaseModel):
 
 
 @router.post("/chat")
-async def chat(req: ChatRequest) -> EventSourceResponse:
+async def chat(
+    req: ChatRequest, me: UserRow = Depends(current_user)
+) -> EventSourceResponse:
     runner = get_runner(req.agent)
     config = {"configurable": {"thread_id": req.thread_id}}
     inputs = {"messages": [{"role": "user", "content": req.message}]}
@@ -68,6 +72,9 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
     )
 
     async def event_stream() -> AsyncIterator[dict]:
+        # 도구 호출 시점에 활성 user.id 를 ContextVar 에서 읽을 수 있도록 세팅.
+        # MCP 도구 wrapper (`app.mcp.gws_token_injector`) 가 이 값을 참조한다.
+        ctx_token = set_current_user_id(me.id)
         # 사이드바가 새 대화를 즉시 보여주도록 thread/run DB 행을 SSE 첫 이벤트
         # 전에 commit. 이 순서를 뒤집으면 클라이언트가 thread id 받자마자
         # GET /threads 를 호출했을 때 행이 아직 없어서 새 대화가 누락됨
@@ -179,6 +186,8 @@ async def chat(req: ChatRequest) -> EventSourceResponse:
                 "event": "error",
                 "data": json.dumps({"type": type(exc).__name__, "message": str(exc)}),
             }
+        finally:
+            reset_current_user_id(ctx_token)
         await recorder.finish(status=final_status, error=final_error)
         yield {"event": "done", "data": ""}
 

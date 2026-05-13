@@ -21,12 +21,12 @@ function UserMessage({ msg }: { msg: ChatMessage }) {
       <div className="max-w-[78%]">
         <div
           className={cn(
-            'rounded-2xl rounded-br-md',
-            'bg-[var(--color-brand-soft)] px-4 py-2.5',
+            'rounded-2xl rounded-br-md border border-[var(--color-line)]',
+            'bg-[var(--color-surface)] px-4 py-2.5',
             'shadow-card',
           )}
         >
-          <div className="break-keep whitespace-pre-wrap text-[14.5px] leading-[1.7] text-[var(--color-brand-deep)]">
+          <div className="break-keep whitespace-pre-wrap text-[14.5px] leading-[1.7] text-[var(--color-ink)]">
             {msg.content}
           </div>
         </div>

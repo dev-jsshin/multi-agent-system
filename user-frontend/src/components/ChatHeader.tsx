@@ -57,7 +57,7 @@ export function ChatHeader({
   const [open, setOpen] = useState(false)
 
   return (
-    <header className="flex h-14 flex-shrink-0 items-center justify-between gap-2 border-b border-[var(--color-line)] bg-[var(--color-canvas)] px-4">
+    <header className="mx-auto mt-3 flex h-12 w-[min(540px,80%)] flex-shrink-0 items-center justify-between gap-2 rounded-full border border-[var(--color-line)] bg-[var(--color-surface)] px-3.5 shadow-card">
       <div className="flex min-w-0 items-center gap-2">
         {agent && Icon ? (
           <>

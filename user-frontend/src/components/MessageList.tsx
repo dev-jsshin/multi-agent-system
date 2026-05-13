@@ -94,7 +94,6 @@ function Empty({
 
   return (
     <div className="relative h-full w-full">
-      <div className="hero-glow" aria-hidden="true" />
       <div className="relative mx-auto flex h-full w-full max-w-3xl flex-col justify-center gap-7 px-6 py-12">
         <header className="space-y-3">
           <span

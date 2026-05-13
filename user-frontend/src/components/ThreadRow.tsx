@@ -64,16 +64,17 @@ export function ThreadRow({ info, active, streaming, onClick, onDelete, onRename
   }
 
   return (
-    <li>
-      <div
-        className={cn(
-          'group/row relative flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors duration-100',
-          active ? 'bg-[var(--color-brand-soft)]/60' : 'hover:bg-[var(--color-mute)]/60',
-        )}
-      >
-        {active && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
-        )}
+    <li
+      className={cn(
+        'group/row relative flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors duration-100',
+        active
+          ? 'bg-[var(--color-brand-soft)]/60'
+          : 'odd:bg-[var(--color-mute)]/25 hover:bg-[var(--color-mute)]/70',
+      )}
+    >
+      {active && (
+        <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-sm bg-[var(--color-brand)]" />
+      )}
         <button
           onClick={onClick}
           onDoubleClick={(e) => {
@@ -131,7 +132,6 @@ export function ThreadRow({ info, active, streaming, onClick, onDelete, onRename
             <Trash2 className="h-2.5 w-2.5 stroke-[1.75]" />
           </button>
         </div>
-      </div>
     </li>
   )
 }

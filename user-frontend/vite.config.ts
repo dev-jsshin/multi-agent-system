@@ -21,6 +21,19 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // 무거운 시각화/하이라이트 의존성을 별도 청크로 분리해 초기 로드를 줄임.
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('prism-react-renderer')) return 'syntax-vendor'
+            if (id.includes('react-markdown') || id.includes('remark-')) return 'markdown-vendor'
+          }
+        },
+      },
+    },
+  },
   server: {
     // Bind to all interfaces so other machines on the LAN can reach the
     // dev server at http://<this-host-LAN-IP>:5173/. Default ('localhost')

@@ -29,7 +29,7 @@ from typing import Any, Optional
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
-from auth import gmail_service
+from auth import gmail_service_for_user
 
 load_dotenv()
 
@@ -227,6 +227,7 @@ def _reply_headers(svc: Any, reply_to_message_id: str) -> tuple[str, dict[str, s
 
 @mcp.tool()
 def list_messages(
+    user_id: int,
     query: Optional[str] = None,
     label: Optional[str] = None,
     max_results: int = 20,
@@ -246,7 +247,7 @@ def list_messages(
     Returns:
         [{id, thread_id, snippet, from, to, subject, date, labels, ...}]
     """
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     label_ids: list[str] = []
     if label:
         label_ids = [_resolve_label_id(svc, label)]
@@ -284,21 +285,24 @@ def list_messages(
 
 
 @mcp.tool()
-def list_unread(max_results: int = 20) -> list[dict[str, Any]]:
+def list_unread(user_id: int, max_results: int = 20) -> list[dict[str, Any]]:
     """안 읽은 메일. list_messages(label='UNREAD') 의 편의 wrapper."""
-    return list_messages(query=None, label="UNREAD", max_results=max_results)
+    return list_messages(
+        user_id=user_id, query=None, label="UNREAD", max_results=max_results
+    )
 
 
 @mcp.tool()
-def get_message(message_id: str) -> dict[str, Any]:
+def get_message(user_id: int, message_id: str) -> dict[str, Any]:
     """특정 메일의 본문 + 헤더 + 첨부 메타."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     m = svc.users().messages().get(userId=USER_ID, id=message_id, format="full").execute()
     return _format_message(m, include_body=True)
 
 
 @mcp.tool()
 def send_message(
+    user_id: int,
     to: str,
     subject: str,
     body: str,
@@ -317,7 +321,7 @@ def send_message(
             In-Reply-To/References 헤더 + threadId 가 세팅돼 받는 사람 메일함에서
             동일 스레드로 묶임.
     """
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     thread_id: Optional[str] = None
     reply_headers: dict[str, str] = {}
     final_subject = subject
@@ -340,6 +344,7 @@ def send_message(
 
 @mcp.tool()
 def create_draft(
+    user_id: int,
     to: str,
     subject: str,
     body: str,
@@ -348,7 +353,7 @@ def create_draft(
     reply_to_message_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """발송 대신 임시저장. send_message 와 인자 동일."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     thread_id: Optional[str] = None
     reply_headers: dict[str, str] = {}
     final_subject = subject
@@ -371,9 +376,9 @@ def create_draft(
 
 
 @mcp.tool()
-def archive_message(message_id: str) -> dict[str, str]:
+def archive_message(user_id: int, message_id: str) -> dict[str, str]:
     """받은편지함에서 보관 (INBOX 라벨 제거). 휴지통이 아님 — 검색으로 여전히 찾음."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     svc.users().messages().modify(
         userId=USER_ID, id=message_id, body={"removeLabelIds": ["INBOX"]}
     ).execute()
@@ -382,18 +387,18 @@ def archive_message(message_id: str) -> dict[str, str]:
 
 
 @mcp.tool()
-def trash_message(message_id: str) -> dict[str, str]:
+def trash_message(user_id: int, message_id: str) -> dict[str, str]:
     """휴지통으로 이동. Gmail 휴지통은 30일 보관 후 자동 영구 삭제. 그 안엔 복구 가능."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     svc.users().messages().trash(userId=USER_ID, id=message_id).execute()
     _log(f"trashed {message_id}")
     return {"status": "trashed", "id": message_id}
 
 
 @mcp.tool()
-def mark_read(message_id: str, read: bool = True) -> dict[str, str]:
+def mark_read(user_id: int, message_id: str, read: bool = True) -> dict[str, str]:
     """읽음 / 안 읽음 토글. read=True 면 UNREAD 라벨 제거 (= 읽음). False 면 반대."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     body = (
         {"removeLabelIds": ["UNREAD"]}
         if read
@@ -404,9 +409,9 @@ def mark_read(message_id: str, read: bool = True) -> dict[str, str]:
 
 
 @mcp.tool()
-def add_label(message_id: str, label: str) -> dict[str, str]:
+def add_label(user_id: int, message_id: str, label: str) -> dict[str, str]:
     """라벨 추가. 사용자 라벨이 없으면 자동 생성. 시스템 라벨도 가능 (예: STARRED)."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     label_id = _resolve_label_id(svc, label)
     svc.users().messages().modify(
         userId=USER_ID, id=message_id, body={"addLabelIds": [label_id]}
@@ -415,9 +420,9 @@ def add_label(message_id: str, label: str) -> dict[str, str]:
 
 
 @mcp.tool()
-def remove_label(message_id: str, label: str) -> dict[str, str]:
+def remove_label(user_id: int, message_id: str, label: str) -> dict[str, str]:
     """라벨 제거. 라벨이 없으면 noop."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     label_id = _resolve_label_id(svc, label)
     svc.users().messages().modify(
         userId=USER_ID, id=message_id, body={"removeLabelIds": [label_id]}
@@ -426,9 +431,9 @@ def remove_label(message_id: str, label: str) -> dict[str, str]:
 
 
 @mcp.tool()
-def list_labels() -> list[dict[str, Any]]:
+def list_labels(user_id: int) -> list[dict[str, Any]]:
     """사용 가능한 모든 라벨 (시스템 + 사용자). label name → id, type."""
-    svc = gmail_service()
+    svc = gmail_service_for_user(user_id)
     res = svc.users().labels().list(userId=USER_ID).execute()
     return [
         {

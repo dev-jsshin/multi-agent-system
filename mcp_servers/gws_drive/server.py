@@ -39,7 +39,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
-from auth import drive_service
+from auth import drive_service_for_user
 
 load_dotenv()
 
@@ -127,6 +127,7 @@ def _list_params(
 
 @mcp.tool()
 def list_files(
+    user_id: int,
     name_query: Optional[str] = None,
     mime_type: Optional[str] = None,
     modified_before: Optional[str] = None,
@@ -177,7 +178,7 @@ def list_files(
         escaped = owner_email.replace("'", "\\'")
         q.append(f"'{escaped}' in owners")
 
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     res = (
         svc.files()
         .list(**_list_params(q, page_size, order_by, drive_id_override=drive_id))
@@ -188,6 +189,7 @@ def list_files(
 
 @mcp.tool()
 def list_inactive_files(
+    user_id: int,
     days: int,
     mime_type: Optional[str] = None,
     name_query: Optional[str] = None,
@@ -214,6 +216,7 @@ def list_inactive_files(
         raise ValueError("days 는 1 이상이어야 합니다.")
     cutoff = (_now() - timedelta(days=days)).isoformat()
     return list_files(
+        user_id=user_id,
         name_query=name_query,
         mime_type=mime_type,
         modified_before=cutoff,
@@ -226,9 +229,9 @@ def list_inactive_files(
 
 
 @mcp.tool()
-def get_file(file_id: str) -> dict[str, Any]:
+def get_file(user_id: int, file_id: str) -> dict[str, Any]:
     """특정 파일의 메타데이터 상세."""
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     f = (
         svc.files()
         .get(fileId=file_id, fields=_GET_FIELDS, supportsAllDrives=True)
@@ -238,10 +241,10 @@ def get_file(file_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def trash_file(file_id: str) -> dict[str, Any]:
+def trash_file(user_id: int, file_id: str) -> dict[str, Any]:
     """파일을 휴지통으로 이동 (= 안전한 삭제). Drive 는 휴지통 항목을 30일 보관,
     그 사이 restore_file 로 복구 가능. 영구 삭제는 별도 delete_file 사용."""
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     f = (
         svc.files()
         .update(
@@ -257,9 +260,9 @@ def trash_file(file_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def restore_file(file_id: str) -> dict[str, Any]:
+def restore_file(user_id: int, file_id: str) -> dict[str, Any]:
     """휴지통에 있는 파일을 복구 (trashed=False)."""
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     f = (
         svc.files()
         .update(
@@ -276,6 +279,7 @@ def restore_file(file_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def list_trashed(
+    user_id: int,
     drive_id: Optional[str] = None,
     page_size: int = 100,
 ) -> list[dict[str, Any]]:
@@ -285,7 +289,7 @@ def list_trashed(
         drive_id: 선택. 공유 드라이브 ID — 그 드라이브의 휴지통만. 미지정 시 마이드라이브.
         page_size: 기본 100
     """
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     res = (
         svc.files()
         .list(
@@ -300,7 +304,7 @@ def list_trashed(
 
 
 @mcp.tool()
-def list_shared_drives(page_size: int = 100) -> list[dict[str, Any]]:
+def list_shared_drives(user_id: int, page_size: int = 100) -> list[dict[str, Any]]:
     """본인이 접근 가능한 공유 드라이브 목록.
 
     공유 드라이브에서 작업하기 전에 먼저 이걸로 ID 를 조회하고,
@@ -309,7 +313,7 @@ def list_shared_drives(page_size: int = 100) -> list[dict[str, Any]]:
     Returns:
         [{"id": "0AB...", "name": "팀 드라이브", "created_time": ISO, "hidden": bool}]
     """
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     res = (
         svc.drives()
         .list(
@@ -330,7 +334,7 @@ def list_shared_drives(page_size: int = 100) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-def delete_file(file_id: str, confirm: bool = False) -> dict[str, str]:
+def delete_file(user_id: int, file_id: str, confirm: bool = False) -> dict[str, str]:
     """파일을 **영구** 삭제 — 복구 불가. confirm=True 필수.
 
     사용자가 명시적으로 "영구 삭제 / 완전 삭제" 라고 했을 때만 호출하세요.
@@ -345,14 +349,14 @@ def delete_file(file_id: str, confirm: bool = False) -> dict[str, str]:
             "delete_file 은 영구 삭제입니다. 사용자가 명시적으로 영구 삭제를 "
             "원할 때만 confirm=True 로 호출하세요. 평소엔 trash_file 사용."
         )
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     svc.files().delete(fileId=file_id, supportsAllDrives=True).execute()
     _log(f"permanently deleted {file_id}")
     return {"status": "deleted_permanently", "file_id": file_id}
 
 
 @mcp.tool()
-def empty_trash(confirm: bool = False) -> dict[str, str]:
+def empty_trash(user_id: int, confirm: bool = False) -> dict[str, str]:
     """휴지통을 비웁니다 — 안에 있는 모든 파일이 **영구** 삭제됩니다.
 
     Args:
@@ -363,7 +367,7 @@ def empty_trash(confirm: bool = False) -> dict[str, str]:
             "empty_trash 는 휴지통의 모든 파일을 영구 삭제합니다. "
             "사용자가 명시적으로 동의했을 때만 confirm=True 로 호출하세요."
         )
-    svc = drive_service()
+    svc = drive_service_for_user(user_id)
     svc.files().emptyTrash().execute()
     _log("emptied trash")
     return {"status": "trash_emptied"}

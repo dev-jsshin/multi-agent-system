@@ -21,6 +21,7 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
+from app.mcp.gws_token_injector import wrap_if_gws
 from app.mcp.registry import load_mcp_catalog
 
 logger = logging.getLogger(__name__)
@@ -40,11 +41,22 @@ def _expand(s: str) -> str:
     return os.path.expanduser(os.path.expandvars(s))
 
 
-def _build_connection(cfg: Any) -> dict[str, Any]:
+def _build_connection(cfg: Any, server_name: str) -> dict[str, Any]:
     """Translate our YAML schema into langchain-mcp-adapters' connection dict."""
     if cfg.transport == "stdio":
         # Merge inherited env so the subprocess sees PATH, HOME, etc.
         merged_env = {**os.environ, **(cfg.env or {})}
+        # gws_* MCP 서버에 backend 인트로스펙션 정보를 주입 — 서버가
+        # /auth/gws/internal/token 으로 사용자 토큰을 가져올 때 사용한다.
+        if server_name.startswith("gws_"):
+            from app.api.gws import INTERNAL_GWS_TOKEN  # 지연 import — 순환 방지
+            merged_env.setdefault(
+                "GWS_BACKEND_URL",
+                os.environ.get("GWS_BACKEND_URL", "http://localhost:8000"),
+            )
+            merged_env["GWS_INTERNAL_TOKEN"] = INTERNAL_GWS_TOKEN
+            # gws_mail → mail, gws_drive → drive 같이 service key 추출.
+            merged_env["GWS_SERVICE"] = server_name[len("gws_") :]
         return {
             "transport": "stdio",
             "command": cfg.command,
@@ -97,11 +109,13 @@ async def startup() -> None:
             if cfg.transport == "stdio":
                 _ensure_workspace_for_filesystem(list(cfg.args or []))
 
-            connection = _build_connection(cfg)
+            connection = _build_connection(cfg, name)
             # langchain-mcp-adapters MultiServerMCPClient is constructed
             # synchronously; tool discovery is async via get_tools().
             client = MultiServerMCPClient({name: connection})
-            tools = await client.get_tools(server_name=name)
+            raw_tools = await client.get_tools(server_name=name)
+            # gws_* 서버 도구는 user_id 자동 주입 래퍼로 감싼다 (다른 서버는 그대로).
+            tools = [wrap_if_gws(name, t) for t in raw_tools]
             _clients[name] = client
             _tools_by_server[name] = list(tools)
             logger.info(f"MCP: connected to {name} ({len(tools)} tools)")

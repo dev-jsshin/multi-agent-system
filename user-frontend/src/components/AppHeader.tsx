@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ChevronsLeft,
   ChevronsRight,
   ExternalLink,
   KeyRound,
+  Link as LinkIcon,
   LogOut,
   ShieldAlert,
 } from 'lucide-react'
@@ -143,6 +145,14 @@ function AccountMenu({
             <ExternalLink className="ml-auto h-3 w-3 stroke-[1.75] opacity-60" />
           </a>
         )}
+        <Link
+          to="/auth-center"
+          onClick={onClose}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] font-semibold text-[var(--color-ink-soft)] hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"
+        >
+          <LinkIcon className="h-3 w-3 stroke-[1.75]" />
+          인증 센터
+        </Link>
         <button
           onClick={onChangePassword}
           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] font-semibold text-[var(--color-ink-soft)] hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]"

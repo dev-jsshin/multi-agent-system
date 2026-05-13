@@ -116,7 +116,7 @@ export function ChatSection() {
   )
 
   return (
-    <div className="flex h-full w-full">
+    <div className="flex h-full w-full bg-[var(--color-brand-soft)]">
       <div className="flex min-w-0 flex-1 flex-col">
         <ChatHeader
           agent={chat.agent}

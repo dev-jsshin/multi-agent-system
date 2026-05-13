@@ -8,6 +8,7 @@ import { HomeSection } from './sections/HomeSection'
 import { KnowledgeSection } from './sections/KnowledgeSection'
 import { LoginSection } from './sections/LoginSection'
 import { RunsSection } from './sections/RunsSection'
+import { AuthCenterSection } from './sections/AuthCenterSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { AgentDetail, WorkflowDetail } from './sections/WorkflowDetail'
 import { WorkflowsSection } from './sections/WorkflowsSection'
@@ -54,6 +55,8 @@ function Protected() {
               <Route path="/knowledge" element={<KnowledgeSection />} />
               <Route path="/runs" element={<RunsSection />} />
               <Route path="/analytics" element={<AnalyticsSection />} />
+              <Route path="/auth-center" element={<AuthCenterSection />} />
+              <Route path="/settings/gws" element={<Navigate to="/auth-center" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </div>

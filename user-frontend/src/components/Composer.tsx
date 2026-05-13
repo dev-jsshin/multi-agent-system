@@ -28,7 +28,7 @@ export function Composer({
     const ta = taRef.current
     if (!ta) return
     ta.style.height = '0px'
-    const next = Math.min(Math.max(ta.scrollHeight, 24), 220)
+    const next = Math.min(Math.max(ta.scrollHeight, 56), 240)
     ta.style.height = `${next}px`
   }, [value])
 
@@ -56,8 +56,8 @@ export function Composer({
   const ready = value.trim().length > 0 && !disabled && !busy
 
   return (
-    <div className="border-t border-[var(--color-line)] bg-[var(--color-canvas)]">
-      <div className="mx-auto w-full max-w-3xl px-6 pb-5 pt-4">
+    <div>
+      <div className="mx-auto w-full max-w-4xl px-6 pb-5 pt-2">
         <div
           className={cn(
             'group relative rounded-xl border bg-[var(--color-surface)] shadow-card',
@@ -78,7 +78,7 @@ export function Composer({
             disabled={disabled}
             rows={1}
             className={cn(
-              'scrollbar-thin w-full bg-transparent px-4 pt-3.5 pb-2',
+              'scrollbar-thin w-full bg-transparent px-4 pt-4 pb-2',
               'text-[14.5px] leading-[1.55] text-[var(--color-ink)]',
               'placeholder:text-[var(--color-ink-ghost)]',
               'focus:outline-none',
