@@ -10,7 +10,14 @@ import { useThreads } from '@/hooks/useThreads'
 import { buildOrchestrations, publicSingleAgents } from '@/lib/catalog'
 import { useChatStore } from '@/state/chat-context'
 
-export function ChatSection() {
+interface ChatSectionProps {
+  /** 특정 에이전트로 강제 고정 (예: /rpa/new 의 rpa_designer). 설정 시 picker 가
+   *  해당 에이전트만 노출하고 자동 선택 로직을 끈다. 사용자가 다른 에이전트로
+   *  넘어가는 길을 막아 surface 격리. */
+  lockedAgent?: string
+}
+
+export function ChatSection({ lockedAgent }: ChatSectionProps = {}) {
   const { health, state: connection } = useAgents()
   const { threads, refresh: refreshThreads } = useThreads()
   const chat = useChatStore()
@@ -19,19 +26,37 @@ export function ChatSection() {
   const navigate = useNavigate()
 
   // /agents · /workflows 카드에서 진입한 경우 → 그 runnable 로 새 대화 시작.
+  // lockedAgent 모드에서는 targetAgent state 를 무시 (강제 고정 우선).
   useEffect(() => {
+    if (lockedAgent) return
     const target = (location.state as { targetAgent?: string } | null)?.targetAgent
     if (!target) return
     if (chat.threadId) chat.newChat()
     chat.selectAgent(target)
     setDraft('')
     navigate(location.pathname, { replace: true, state: null })
-  }, [location, chat, navigate])
+  }, [location, chat, navigate, lockedAgent])
 
-  const visibleAgents = useMemo(() => publicSingleAgents(health), [health])
-  const orchestrations = useMemo(() => buildOrchestrations(health), [health])
+  // visibleAgents: 일반 모드는 chat 카테고리 단일 에이전트 전체.
+  // lockedAgent 모드는 그 에이전트 한 명만 — picker 에 선택지 없음 = 잠금 효과.
+  const visibleAgents = useMemo(() => {
+    if (lockedAgent) {
+      const found = (health?.agents ?? []).find((a) => a.name === lockedAgent)
+      return found ? [found] : []
+    }
+    return publicSingleAgents(health)
+  }, [health, lockedAgent])
+  const orchestrations = useMemo(
+    () => (lockedAgent ? [] : buildOrchestrations(health)),
+    [health, lockedAgent],
+  )
 
   useEffect(() => {
+    // lockedAgent 모드: 무조건 그 에이전트로 (이미 같으면 noop).
+    if (lockedAgent) {
+      if (chat.agent !== lockedAgent) chat.selectAgent(lockedAgent)
+      return
+    }
     if (chat.agent) return
     if (orchestrations.length) {
       chat.selectAgent(orchestrations[0]!.name)
@@ -41,7 +66,7 @@ export function ChatSection() {
       const supervisor = visibleAgents.find((a) => a.kind === 'supervisor')
       chat.selectAgent((supervisor ?? visibleAgents[0]!).name)
     }
-  }, [chat, visibleAgents, orchestrations])
+  }, [chat, visibleAgents, orchestrations, lockedAgent])
 
   useEffect(() => {
     if (chat.threadId) void refreshThreads()

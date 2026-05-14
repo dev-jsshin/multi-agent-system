@@ -1,5 +1,6 @@
 name: rpa_designer
 kind: agent
+category: rpa
 model: gemini-3-pro
 temperature: 0.0
 prompt: prompt.md

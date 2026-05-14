@@ -50,19 +50,22 @@ export function buildOrchestrations(health: HealthResponse | null): Orchestratio
 }
 
 /**
- * Single (leaf) agents — no supervisors.
- * Used by the /agents directory: every worker the platform knows about.
+ * Single (leaf) agents — no supervisors. 일반 챗/시스템 에이전트 list 대상.
+ * category 가 'chat' (또는 미지정 = 레거시 기본) 인 에이전트만. 'rpa' 등 전용
+ * surface 에서만 호출되는 에이전트는 제외 — 메뉴를 두 군데 두지 않기 위함.
  */
 export function singleAgents(health: HealthResponse | null): AgentInfo[] {
-  return (health?.agents ?? []).filter((a) => a.kind === 'agent')
+  return (health?.agents ?? []).filter(
+    (a) => a.kind === 'agent' && (a.category ?? 'chat') === 'chat',
+  )
 }
 
 /**
- * Single agents exposed to the chat picker + home preview.
- * 슈퍼바이저는 별도 그룹 (orchestrations) 으로 표시되니 단일 워커만 추림.
- * 슈퍼바이저의 delegates 라도 사용자가 직접 호출하고 싶을 수 있으므로 가리지 않음 —
- * 라우터에 맡길지 / 워커를 직접 부를지는 사용자 선택.
+ * Single agents exposed to the chat picker + home preview. 동일 정책 — 'rpa'
+ * 같은 specialty agent 는 자체 메뉴 (`/rpa`) 에서만 호출.
  */
 export function publicSingleAgents(health: HealthResponse | null): AgentInfo[] {
-  return (health?.agents ?? []).filter((a) => a.kind === 'agent')
+  return (health?.agents ?? []).filter(
+    (a) => a.kind === 'agent' && (a.category ?? 'chat') === 'chat',
+  )
 }

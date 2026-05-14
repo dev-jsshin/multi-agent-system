@@ -123,6 +123,7 @@ async def health() -> dict[str, object]:
             {
                 "name": d.config.name,
                 "kind": d.config.kind,
+                "category": d.config.category,
                 "description": d.config.description,
                 "delegates_to": d.config.delegates_to,
                 "mcp_servers": d.config.mcp_servers,

@@ -1,9 +1,12 @@
 export type AgentKind = 'agent' | 'supervisor' | 'orchestrator'
+export type AgentCategory = 'chat' | 'rpa'
 export type CatalogSource = 'yaml' | 'db'
 
 export interface AgentInfo {
   name: string
   kind: AgentKind
+  /** 'chat' = 일반 챗 picker / 시스템 에이전트 list 에 노출. 'rpa' = 전용 메뉴에서만. */
+  category?: AgentCategory
   description: string | null
   delegates_to: string[]
   mcp_servers?: string[]

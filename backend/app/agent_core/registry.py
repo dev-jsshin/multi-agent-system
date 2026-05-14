@@ -50,6 +50,10 @@ class AgentConfig(BaseModel):
     # turn before the loop force-finishes (counted from AI messages emitted
     # since the last HumanMessage). Prevents runaway loops.
     max_iterations: int = 6
+    # Discoverability surface — 일반 챗 picker / 시스템 에이전트 list 에 노출
+    # 할지, 별도 전용 메뉴 (RPA 등) 에서만 보일지 분류. 기본 'chat'.
+    # 'rpa' = 자체 surface (/rpa) 에서만 호출, 챗 / 시스템 에이전트 list 에서 숨김.
+    category: Literal["chat", "rpa"] = "chat"
 
 
 class AgentDefinition(BaseModel):

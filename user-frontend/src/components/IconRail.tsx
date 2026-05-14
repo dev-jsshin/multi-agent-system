@@ -6,6 +6,7 @@ import {
   Home,
   MessagesSquare,
   Sparkles,
+  Wand2,
   Workflow,
   Wrench,
 } from 'lucide-react'
@@ -21,16 +22,30 @@ interface Section {
   exact?: boolean
 }
 
-const sections: Section[] = [
-  { to: '/', icon: Home, label: '홈', exact: true },
-  { to: '/chat', icon: MessagesSquare, label: '대화' },
-  { to: '/workflows', icon: Workflow, label: '워크플로우' },
-  { to: '/agents', icon: Bot, label: '시스템 에이전트' },
-  { to: '/my-agents', icon: Sparkles, label: '내 에이전트' },
-  { to: '/tools', icon: Wrench, label: '도구' },
-  { to: '/knowledge', icon: Database, label: '지식' },
-  { to: '/runs', icon: Activity, label: '실행 이력' },
-  { to: '/analytics', icon: BarChart3, label: '분석' },
+/**
+ * Rail 엔트리는 메뉴 항목 (`item`) 또는 그룹 헤더 (`header`) 둘 중 하나.
+ * 헤더는 펼침 상태에선 작은 라벨, 접힘 상태에선 가로 구분선으로 렌더 — 메뉴를
+ * 시각적으로 의미 단위 (기본 제공 / 내 작업실 / 리소스 / 운영) 로 묶는다.
+ */
+type RailEntry =
+  | { kind: 'item'; section: Section }
+  | { kind: 'header'; label: string }
+
+const entries: RailEntry[] = [
+  { kind: 'item', section: { to: '/', icon: Home, label: '홈', exact: true } },
+  { kind: 'item', section: { to: '/chat', icon: MessagesSquare, label: '대화' } },
+  { kind: 'header', label: '기본 제공' },
+  { kind: 'item', section: { to: '/agents', icon: Bot, label: '시스템 에이전트' } },
+  { kind: 'item', section: { to: '/workflows', icon: Workflow, label: '워크플로우' } },
+  { kind: 'header', label: '내 작업실' },
+  { kind: 'item', section: { to: '/my-agents', icon: Sparkles, label: '내 에이전트' } },
+  { kind: 'item', section: { to: '/rpa', icon: Wand2, label: '내 RPA' } },
+  { kind: 'header', label: '리소스' },
+  { kind: 'item', section: { to: '/tools', icon: Wrench, label: '도구' } },
+  { kind: 'item', section: { to: '/knowledge', icon: Database, label: '지식' } },
+  { kind: 'header', label: '운영' },
+  { kind: 'item', section: { to: '/runs', icon: Activity, label: '실행 이력' } },
+  { kind: 'item', section: { to: '/analytics', icon: BarChart3, label: '분석' } },
 ]
 
 /**
@@ -56,9 +71,13 @@ export function IconRail() {
           collapsed ? 'items-center' : 'px-2',
         )}
       >
-        {sections.map((s) => (
-          <NavItem key={s.to} section={s} collapsed={collapsed} />
-        ))}
+        {entries.map((e, i) =>
+          e.kind === 'item' ? (
+            <NavItem key={e.section.to} section={e.section} collapsed={collapsed} />
+          ) : (
+            <RailHeader key={`h-${i}`} label={e.label} collapsed={collapsed} />
+          ),
+        )}
       </nav>
       <VersionFooter collapsed={collapsed} />
     </aside>
@@ -86,6 +105,26 @@ function BrandRow({ collapsed }: { collapsed: boolean }) {
           {APP_NAME}
         </div>
       )}
+    </div>
+  )
+}
+
+function RailHeader({ label, collapsed }: { label: string; collapsed: boolean }) {
+  // 접힘 상태: 텍스트 대신 가로 구분선 한 줄 (60px 너비 안에서 라벨이 못 살아남음).
+  // 펼침 상태: 작은 uppercase 라벨로 시각적 그룹화.
+  if (collapsed) {
+    return (
+      <div aria-hidden="true" className="my-1.5 w-[44px] border-t border-[var(--color-line)]" />
+    )
+  }
+  return (
+    <div
+      className={cn(
+        'break-keep mt-3 mb-0.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em]',
+        'text-[var(--color-ink-ghost)] select-none first:mt-1',
+      )}
+    >
+      {label}
     </div>
   )
 }

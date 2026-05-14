@@ -7,6 +7,8 @@ import { ChatSection } from './sections/ChatSection'
 import { HomeSection } from './sections/HomeSection'
 import { KnowledgeSection } from './sections/KnowledgeSection'
 import { LoginSection } from './sections/LoginSection'
+import { RpaScriptDetailSection } from './sections/RpaScriptDetail'
+import { RpaSection } from './sections/RpaSection'
 import { RunsSection } from './sections/RunsSection'
 import { AuthCenterSection } from './sections/AuthCenterSection'
 import { ToolsSection } from './sections/ToolsSection'
@@ -53,6 +55,12 @@ function Protected() {
               <Route path="/my-agents" element={<AgentsSection scope="mine" />} />
               <Route path="/agents/:name" element={<AgentDetail />} />
               <Route path="/tools" element={<ToolsSection />} />
+              <Route path="/rpa" element={<RpaSection />} />
+              <Route
+                path="/rpa/new"
+                element={<ChatSection lockedAgent="rpa_designer" />}
+              />
+              <Route path="/rpa/:id" element={<RpaScriptDetailSection />} />
               <Route path="/knowledge" element={<KnowledgeSection />} />
               <Route path="/runs" element={<RunsSection />} />
               <Route path="/analytics" element={<AnalyticsSection />} />
