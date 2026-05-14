@@ -203,7 +203,82 @@ export function BranchNode({ data, selected }: StepNodePropsLite) {
   )
 }
 
+/* ─────────────────── 반복 노드 ─────────────────── */
+
+export function LoopNode({ data, selected }: StepNodePropsLite) {
+  const d = describeStep(data.step)
+  const Icon = d.icon
+  const doLen = Array.isArray(data.step.do) ? (data.step.do as unknown[]).length : 0
+  const maxIter = Number(data.step.max_iterations ?? 100)
+
+  return (
+    <div
+      className={cn(
+        'group/node relative w-[230px] cursor-pointer overflow-hidden rounded-lg',
+        'border-2 bg-[var(--color-surface)] shadow-card transition-all duration-150',
+        selected
+          ? 'scale-[1.03] border-[var(--color-brand)] shadow-brand-glow ring-2 ring-[var(--color-brand)]/40'
+          : 'border-[var(--color-brand)]/40 hover:border-[var(--color-brand)]/70 hover:shadow-card-hover',
+      )}
+    >
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 -z-10 rounded-xl bg-[var(--color-brand)]/25 blur-md animate-pulse"
+        />
+      )}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className="!h-2 !w-2 !border-2 !border-[var(--color-surface)] !bg-[var(--color-brand-ink)] !opacity-100"
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className="!h-2.5 !w-2.5 !border-2 !border-[var(--color-surface)] !bg-[var(--color-brand-deep)] !opacity-100"
+      />
+
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md bg-[var(--color-brand)]/15 text-[var(--color-brand-deep)]">
+          <Icon className="h-4 w-4 stroke-[1.75]" />
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-1.5">
+            <span className="break-keep truncate text-[12.5px] font-bold tracking-tight text-[var(--color-brand-deep)]">
+              {d.label}
+            </span>
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--color-brand)]">
+              LOOP
+            </span>
+          </div>
+          {d.body && (
+            <p className="mt-0.5 break-all line-clamp-1 font-mono text-[10.5px] text-[var(--color-ink-soft)]">
+              {d.body}
+            </p>
+          )}
+        </div>
+
+        <span className="font-mono flex-shrink-0 self-start text-[10px] font-semibold tabular-nums text-[var(--color-ink-ghost)]">
+          #{String(data.index + 1).padStart(2, '0')}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-[var(--color-line)] bg-[var(--color-canvas)]/40 px-3 py-1">
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--color-brand-deep)]">
+          <span className="h-1 w-1 rounded-full bg-[var(--color-brand-deep)]" />
+          do → {doLen}
+        </span>
+        <span className="font-mono text-[10px] tabular-nums text-[var(--color-ink-faint)]">
+          최대 {maxIter}회
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export const nodeTypes = {
   step: StepNode,
   branch: BranchNode,
+  loop: LoopNode,
 } as const

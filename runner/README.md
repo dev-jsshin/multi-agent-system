@@ -70,7 +70,66 @@ cross-compile 불가 — Windows .exe 는 Windows 머신에서, macOS 빌드는 
 ```
 
 지원 액션: `navigate` / `click_text` / `click_at` / `type` / `wait_for` /
-`extract` — backend `app/rpa/browser_service.py` 와 동일 매처/타임아웃.
+`extract` / `append_row` / `branch` / `loop` — backend
+`app/rpa/browser_service.py` 와 동일 매처/타임아웃.
+
+## 데이터 누적 (extract + append_row + cron)
+
+매일 / 매시간 같은 페이지에서 값을 뽑아 한 파일에 행으로 쌓는 패턴 — 날씨, 환율,
+주가, 가격 모니터링 등에 유용. 두 액션을 같이 쓰면 됩니다:
+
+```json
+{"action": "navigate", "url": "https://weather.naver.com/today/09680103"},
+{"action": "extract", "selector": ".temperature_text strong", "save_as": "temp"},
+{"action": "extract", "selector": ".weather", "save_as": "sky"},
+{"action": "append_row",
+ "file": "~/rpa-data/weather.csv",
+ "columns": ["timestamp", "temp", "sky"],
+ "auto_timestamp": true}
+```
+
+- `extract.save_as` 로 값을 변수에 저장
+- `append_row` 가 그 변수들을 한 줄로 파일에 append
+- `auto_timestamp=true` + columns 에 `"timestamp"` 있으면 ISO 8601 현재 시각 자동
+- `format` 미지정 시 확장자로 추론 (`.csv` / `.jsonl`)
+- 폴더가 없으면 자동 생성
+
+**스케줄링:**
+
+macOS — `~/Library/LaunchAgents/local.rpa.weather.plist`:
+```xml
+<plist><dict>
+  <key>Label</key><string>local.rpa.weather</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/rpa-runner</string>
+    <string>/Users/you/scripts/weather.rpa.json</string>
+    <string>--headless</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+</dict></plist>
+```
+→ `launchctl load ~/Library/LaunchAgents/local.rpa.weather.plist`
+
+Windows — 작업 스케줄러에 "매일 09:00 → rpa-runner.exe weather.rpa.json --headless"
+등록.
+
+## Self-healing (선택)
+
+`click_text` 가 페이지 구조 변경 등으로 매칭 실패 시, backend LLM 이 현재
+페이지 상태를 보고 대안 액션 (다른 텍스트 / 좌표 클릭) 을 제안 → 러너가 한
+번 시도. 환경변수 둘 다 설정해야 활성:
+
+```
+export RPA_BACKEND_URL=https://your-backend.example.com
+export RPA_HEAL_TOKEN=<당신의 auth_token 쿠키 값>
+```
+
+`RPA_HEAL_TOKEN` 은 웹에 로그인한 상태에서 브라우저 devtools → Application →
+Cookies → auth_token 값. JWT 만료 시 (보통 며칠 후) 다시 발급.
+
+미설정 시 healing 비활성 — 매칭 실패하면 평소처럼 즉시 에러로 종료.
 
 ## Phase 2 로드맵
 
@@ -78,5 +137,6 @@ cross-compile 불가 — Windows .exe 는 Windows 머신에서, macOS 빌드는 
 - [x] 2b. 러너 CLI (Python 설치 환경)
 - [x] 2c. PyInstaller 빌드 설정 (`build.py`) — 각 OS 에서 빌드
 - [x] 2f. backend 에 빌드 산출물 호스팅 (`/api/rpa/runner/{manifest,download}`) + 웹 UI 활성화
-- [ ] 2d. 코드 서명 (macOS Apple Developer, Windows Authenticode) — 첫 실행 마찰 제거
-- [ ] Windows 빌드 — Windows 머신에서 수동 빌드 후 산출물 서버에 업로드 (필요해질 때)
+- [x] Self-healing — click_text 실패 시 backend LLM 으로 복구 시도
+- [ ] 2d. 코드 서명 (macOS Apple Developer, Windows Authenticode)
+- [ ] Windows 빌드 — Windows 머신에서 수동 빌드 후 산출물 서버에 업로드

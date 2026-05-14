@@ -13,8 +13,9 @@ import dagre from '@dagrejs/dagre'
 import { type Edge, type Node, Position } from '@xyflow/react'
 import type { Step } from './step-fields'
 
-export type PathSeg = number | 'then' | 'else'
+export type PathSeg = number | 'then' | 'else' | 'do'
 export type StepPath = PathSeg[]
+type BranchKey = 'then' | 'else' | 'do'
 
 const NODE_WIDTH = 230
 const NODE_HEIGHT = 72
@@ -41,7 +42,10 @@ export function getStepAtPath(steps: Step[], path: StepPath): Step | null {
   for (const seg of path) {
     if (cur == null) return null
     if (Array.isArray(cur) && typeof seg === 'number') cur = cur[seg]
-    else if (typeof cur === 'object' && (seg === 'then' || seg === 'else'))
+    else if (
+      typeof cur === 'object' &&
+      (seg === 'then' || seg === 'else' || seg === 'do')
+    )
       cur = (cur as Record<string, unknown>)[seg]
     else return null
   }
@@ -70,7 +74,7 @@ function _updateRecursive(
     out[head] = update(out[head] as Step)
     return out
   }
-  const branchKey = path[1] as 'then' | 'else'
+  const branchKey = path[1] as BranchKey
   const cur = out[head] as Step
   const inner = (cur[branchKey] as Step[] | undefined) ?? []
   const newInner = _updateRecursive(inner, path.slice(2), update)
@@ -89,7 +93,7 @@ function _removeRecursive(steps: Step[], path: StepPath): Step[] {
   if (path.length === 1) {
     return steps.filter((_, i) => i !== head)
   }
-  const branchKey = path[1] as 'then' | 'else'
+  const branchKey = path[1] as BranchKey
   const cur = steps[head] as Step
   const inner = (cur[branchKey] as Step[] | undefined) ?? []
   const newInner = _removeRecursive(inner, path.slice(2))
@@ -113,7 +117,7 @@ export function appendStepAtListPath(
     // 안 옴 (top-level 배열에 push 하는 건 위에서 처리)
     return [...steps, step]
   }
-  const branchKey = listPath[1] as 'then' | 'else'
+  const branchKey = listPath[1] as BranchKey
   const inner = (cur[branchKey] as Step[] | undefined) ?? []
   const restPath = listPath.slice(2)
   const newInner = appendStepAtListPath(inner, restPath, step)
@@ -157,13 +161,14 @@ function _buildList(
     const path = [...parentPath, i]
     const id = pathToId(path)
     const isBranch = step.action === 'branch'
+    const isLoop = step.action === 'loop'
 
     // 이 step 의 노드를 추가. `selected` 를 Node 레벨에 박아 React Flow 의
     // 내부 selection 상태와 우리 selectedId 가 일치하게 유지 — 아니면 매
     // selectedId 변경마다 setNodes 가 RF 의 selection 을 덮어 첫 클릭이 깜빡임.
     nodes.push({
       id,
-      type: isBranch ? 'branch' : 'step',
+      type: isBranch ? 'branch' : isLoop ? 'loop' : 'step',
       data: { step, path, index: i },
       position: { x: 0, y: 0 }, // dagre 가 채움
       sourcePosition: Position.Bottom,
@@ -248,6 +253,38 @@ function _buildList(
         nextOutlets.push(...elseResult.outlets)
       }
       prevOutlets = nextOutlets
+    } else if (isLoop) {
+      // loop 의 do 가지 — 단일 sub-flow.
+      const doSteps = (step.do as Step[] | undefined) ?? []
+      const doResult = _buildList(doSteps, [...path, 'do'], options)
+      if (doResult.nodes.length > 0) {
+        const first = doResult.nodes[0]!
+        edges.push({
+          id: `${id}-do->${first.id}`,
+          source: id,
+          target: first.id,
+          type: 'smoothstep',
+          label: '반복',
+          labelStyle: {
+            fontSize: 10,
+            fontWeight: 700,
+            fill: 'var(--color-brand-deep)',
+          },
+          labelBgPadding: [4, 2],
+          labelBgBorderRadius: 4,
+          labelBgStyle: { fill: 'var(--color-brand-soft)' },
+          style: {
+            stroke: 'var(--color-brand-deep)',
+            strokeDasharray: '6 3',
+          },
+        })
+        nodes.push(...doResult.nodes)
+        edges.push(...doResult.edges)
+      }
+      // 다음 step 으로 가는 outlet: do 의 마지막 노드 (또는 loop 자체가 outlet
+      // — do 빈 경우, 그래도 다음 step 으로 연결되도록).
+      prevOutlets =
+        doResult.outlets.length > 0 ? doResult.outlets : [{ id }]
     } else {
       // 일반 노드: 다음 step 의 incoming 대상 = 자신
       prevOutlets = [{ id }]
@@ -294,7 +331,7 @@ export function applyDagreLayout(nodes: Node[], edges: Edge[]): Node[] {
 
 /* ─────────────────── 정렬 / 정상화 ─────────────────── */
 
-/** 저장 직전 호출 — branch 에 then/else 가 있고 if 가 형식 맞는지 등 최소 정리. */
+/** 저장 직전 호출 — branch/loop 의 sub-list + condition 객체 형식 정리. */
 export function normalizeSteps(steps: Step[]): Step[] {
   return steps.map((s) => {
     if (s.action === 'branch') {
@@ -309,6 +346,19 @@ export function normalizeSteps(steps: Step[]): Step[] {
         selector: '',
       }
       return { ...s, if: cond, then: thenSteps, else: elseSteps }
+    }
+    if (s.action === 'loop') {
+      const doSteps = Array.isArray(s.do)
+        ? normalizeSteps(s.do as Step[])
+        : []
+      const whileCond = s.while as Record<string, unknown> | null | undefined
+      return {
+        ...s,
+        while: whileCond ?? null,
+        max_iterations: Number(s.max_iterations ?? 100),
+        delay_ms: Number(s.delay_ms ?? 1000),
+        do: doSteps,
+      }
     }
     return s
   })

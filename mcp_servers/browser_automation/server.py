@@ -174,11 +174,68 @@ def wait_for(
 
 @mcp.tool()
 def extract_text(
-    user_id: int, session_id: str, selector: str
+    user_id: int,
+    session_id: str,
+    selector: str,
+    save_as: Optional[str] = None,
 ) -> dict[str, Any]:
+    """선택자에 매칭되는 요소의 텍스트 추출.
+
+    Args:
+        selector: CSS 선택자.
+        save_as: 변수명 (선택). 지정하면 러너 실행 시 추출값이 이 변수에
+            저장되어 같은 스크립트의 후속 `append_row` 가 컬럼으로 사용 가능.
+            예: extract(".temp", save_as="temp") → append_row(columns=["temp"])
+            은 그 값을 한 줄로 기록.
+
+    Returns:
+        {text, saved_as}
+    """
     return _backend_call(
         "/rpa/internal/browser/extract-text",
-        {"user_id": user_id, "session_id": session_id, "selector": selector},
+        {
+            "user_id": user_id,
+            "session_id": session_id,
+            "selector": selector,
+            "save_as": save_as,
+        },
+    )
+
+
+@mcp.tool()
+def append_row(
+    user_id: int,
+    session_id: str,
+    file: str,
+    columns: list[str],
+    format: Optional[str] = None,
+    auto_timestamp: bool = True,
+) -> dict[str, Any]:
+    """이전 extract 들에서 모은 값을 사용자 PC 의 CSV/JSONL 파일에 한 줄 append.
+
+    데이터 누적용 액션 — 매일/매시간 cron 으로 같은 스크립트를 돌리면 한 파일에
+    행이 계속 쌓임 (날씨 / 환율 / 가격 모니터 등).
+
+    Args:
+        file: 사용자 PC 경로. ~ 와 환경변수 expand 됨. 예: "~/rpa-data/weather.csv".
+        columns: 컬럼 순서. extract 의 save_as 와 매칭. "timestamp" 컬럼은
+            auto_timestamp=True 면 자동으로 ISO 8601 (초 단위) 채움.
+        format: "csv" | "jsonl". 미지정 시 확장자로 추론 (.jsonl/.ndjson → jsonl, 나머지 csv).
+        auto_timestamp: 기본 True.
+
+    디자이너 세션에서는 실제 파일을 쓰지 않고 step 만 기록. 사용자가 RPA Runner
+    로 재생할 때 비로소 사용자 PC 에 행이 추가됨.
+    """
+    return _backend_call(
+        "/rpa/internal/browser/append-row",
+        {
+            "user_id": user_id,
+            "session_id": session_id,
+            "file": file,
+            "columns": columns,
+            "format": format,
+            "auto_timestamp": auto_timestamp,
+        },
     )
 
 
@@ -215,71 +272,6 @@ def save_rpa_script(
             "session_id": session_id,
             "name": name,
             "description": description,
-        },
-    )
-
-
-# ───────── conversational edit — 기존 스크립트 수정 ─────────
-
-
-@mcp.tool()
-def read_script(user_id: int, script_id: int) -> dict[str, Any]:
-    """기존 RPA 자동화 한 건의 현재 내용 조회.
-
-    Args:
-        script_id: 사용자가 수정 요청한 자동화의 ID.
-
-    Returns:
-        {id, name, description, steps, created_at, updated_at, ...}
-
-    사용 시점: 사용자가 "X 자동화 수정해줘" 요청 → 가장 먼저 호출해 현재
-    step 목록을 파악. 이후 사용자와 변경 사항을 합의하고 update_script 로 저장.
-    """
-    return _backend_call(
-        "/rpa/internal/script/read",
-        {"user_id": user_id, "script_id": script_id},
-    )
-
-
-@mcp.tool()
-def update_script(
-    user_id: int,
-    script_id: int,
-    name: Optional[str] = None,
-    description: Optional[str] = None,
-    steps: Optional[list[dict[str, Any]]] = None,
-) -> dict[str, Any]:
-    """저장된 RPA 자동화의 부분 갱신. None 인 필드는 미변경.
-
-    Args:
-        script_id: 수정 대상 ID
-        name: 새 이름 (선택)
-        description: 새 설명 (선택)
-        steps: 새 step 배열 — 전체 교체 (선택). branch / 중첩 모두 지원.
-
-    Returns:
-        갱신된 메타 {id, name, description, step_count, updated_at, ...}
-
-    Step schema (러너 + 시각 에디터와 동일):
-        navigate    {action, url}
-        click_text  {action, target, nth}
-        click_at    {action, x, y}
-        type        {action, selector, value, is_password}
-        wait_for    {action, selector, timeout_ms}
-        extract     {action, selector}
-        branch      {action, if: {type: "visible"|"not_visible", selector}, then: [...], else: [...]}
-
-    사용 시점: read_script 후 사용자와 합의된 변경분을 영속화할 때. 변경 후
-    "저장됐어요" 한 줄 안내.
-    """
-    return _backend_call(
-        "/rpa/internal/script/update",
-        {
-            "user_id": user_id,
-            "script_id": script_id,
-            "name": name,
-            "description": description,
-            "steps": steps,
         },
     )
 

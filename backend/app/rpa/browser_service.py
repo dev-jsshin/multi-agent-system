@@ -285,16 +285,73 @@ async def wait_for(
 
 
 async def extract_text(
-    user_id: int, session_id: str, selector: str
+    user_id: int,
+    session_id: str,
+    selector: str,
+    save_as: str | None = None,
 ) -> dict[str, Any]:
+    """선택자 매칭 → inner_text 반환. `save_as` 가 있으면 step record 에 변수명
+    저장 → 같은 스크립트의 후속 `append_row` 가 그 키로 값을 참조.
+
+    디자이너 시점에서는 변수 dict 가 아직 의미 없음 (1회성 추출). 러너 실행 시
+    runner/executor.py 가 context dict 에 추출값을 저장 → append_row 가 사용.
+    """
     await _gc_idle()
     s = _get(user_id, session_id)
     locator = s.page.locator(selector).first
     if await locator.count() == 0:
         raise BrowserSessionError(f"'{selector}' 선택자 매칭 X")
     text = await locator.inner_text()
-    s.record(action="extract", selector=selector)
-    return {"text": text}
+    record: dict[str, Any] = {"action": "extract", "selector": selector}
+    if save_as:
+        record["save_as"] = save_as
+    s.record(**record)
+    return {"text": text, "saved_as": save_as}
+
+
+async def append_row(
+    user_id: int,
+    session_id: str,
+    file: str,
+    columns: list[str],
+    format: str | None = None,
+    auto_timestamp: bool = True,
+) -> dict[str, Any]:
+    """누적 extract 값을 CSV/JSONL 한 줄로 append 하는 step 을 기록.
+
+    이 도구는 디자이너 세션에서 실제로 파일을 쓰지 않는다 (사용자 PC 가 아니라
+    backend 라 파일 위치도 다름). 단지 step 을 누적 → 사용자가 RPA Runner 로
+    재생할 때 runner/executor.py 의 _append_row 가 사용자 PC 에 기록.
+
+    Args:
+        file: 절대 또는 ~ 시작 경로 (e.g. "~/rpa-data/weather.csv").
+        columns: 행에 들어갈 컬럼 이름 (extract 의 save_as 와 매칭).
+        format: "csv" | "jsonl". 미지정 시 확장자로 추론.
+        auto_timestamp: True 면 columns 에 "timestamp" 가 있을 때 자동으로 ISO
+            8601 현재 시각 채움 (별도 extract 불필요).
+    """
+    await _gc_idle()
+    s = _get(user_id, session_id)
+    if not file.strip():
+        raise BrowserSessionError("append_row: file 경로가 비어있음")
+    if not isinstance(columns, list) or not columns:
+        raise BrowserSessionError("append_row: columns 배열이 비어있음")
+    record: dict[str, Any] = {
+        "action": "append_row",
+        "file": file,
+        "columns": [str(c) for c in columns],
+        "auto_timestamp": bool(auto_timestamp),
+    }
+    if format:
+        record["format"] = format
+    s.record(**record)
+    return {
+        "ok": True,
+        "note": (
+            f"러너가 실행될 때마다 {file} 에 한 줄씩 append 됩니다. "
+            f"컬럼: {', '.join(record['columns'])}"
+        ),
+    }
 
 
 async def get_page_summary(

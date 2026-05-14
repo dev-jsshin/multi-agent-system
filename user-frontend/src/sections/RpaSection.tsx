@@ -85,7 +85,7 @@ export function RpaSection() {
     <PageShell>
       <PageHeader
         title="내 RPA"
-        subtitle="브라우저 작업을 자연어로 지시하면 디자이너가 스크립트로 기록합니다."
+        subtitle="브라우저 작업을 자연어로 지시하면 스크립트로 기록됩니다."
         right={
           <button
             onClick={startNew}
@@ -136,7 +136,7 @@ export function RpaSection() {
               <>
                 오른쪽 위{' '}
                 <span className="font-semibold text-[var(--color-ink-soft)]">새 자동화</span>{' '}
-                를 눌러 RPA 디자이너와 대화로 만들어보세요.
+                를 눌러 대화로 만들어보세요.
               </>
             }
           />

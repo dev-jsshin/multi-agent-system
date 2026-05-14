@@ -211,7 +211,7 @@ export function RpaFlowEditor({ steps, onChange }: RpaFlowEditorProps) {
         onClose={() => setSelectedId(null)}
         onAddToBranch={(which, meta) => {
           if (!selectedPath || !selectedStep) return
-          // 분기 노드의 then/else 배열 끝에 새 step 을 append.
+          // branch 의 then/else 또는 loop 의 do 배열 끝에 새 step 을 append.
           const next = updateStepAtPath(steps, selectedPath, (s) => {
             const list = (s[which] as Step[] | undefined) ?? []
             return { ...s, [which]: [...list, deepClone(meta.default)] }
@@ -307,7 +307,7 @@ function ControlPanel({
   onMoveUp: () => void
   onMoveDown: () => void
   onClose: () => void
-  onAddToBranch: (which: 'then' | 'else', meta: ActionMeta) => void
+  onAddToBranch: (which: 'then' | 'else' | 'do', meta: ActionMeta) => void
 }) {
   if (!selectedStep || !selectedId) {
     return (
@@ -385,6 +385,24 @@ function ControlPanel({
             />
             <p className={cn('mt-2', TYPE.caption)}>
               가지 안에서 순서 변경 / 편집은 캔버스의 해당 노드를 직접 클릭하세요.
+            </p>
+          </div>
+        )}
+        {selectedStep.action === 'loop' && (
+          <div className="mt-4 border-t border-[var(--color-line)] pt-4">
+            <h4 className={cn(TYPE.meta, 'mb-2')}>반복할 스텝</h4>
+            <BranchAdder
+              label="do"
+              dotColor="var(--color-brand-deep)"
+              count={
+                Array.isArray(selectedStep.do)
+                  ? (selectedStep.do as unknown[]).length
+                  : 0
+              }
+              onAdd={(meta) => onAddToBranch('do', meta)}
+            />
+            <p className={cn('mt-2', TYPE.caption)}>
+              do 안의 스텝은 캔버스에서 직접 클릭해 편집/순서 변경 가능합니다.
             </p>
           </div>
         )}

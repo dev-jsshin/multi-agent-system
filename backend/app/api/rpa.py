@@ -36,6 +36,7 @@ from app.persistence import (
 from app.persistence.users import UserRow
 from app.rpa import (
     BrowserSessionError,
+    append_row,
     click_at,
     click_text,
     close_session,
@@ -240,6 +241,129 @@ async def runner_download(
     )
 
 
+class _HealElement(BaseModel):
+    tag: str | None = None
+    text: str | None = None
+    type: str | None = None
+    href: str | None = None
+    id: str | None = None
+    name: str | None = None
+    x: int | None = None
+    y: int | None = None
+
+
+class _HealPageSummary(BaseModel):
+    url: str | None = None
+    title: str | None = None
+    elements: list[_HealElement] = []
+
+
+class _HealPayload(BaseModel):
+    """러너가 액션 실패 시 보내는 self-healing 요청.
+
+    intent          사용자가 원래 의도했던 작업 (LLM 이 의미 파악용)
+    failed_action   실패한 step 원본 (action + args)
+    error           Playwright / 매칭 에러 메시지 (선택)
+    page_summary    현재 페이지의 url/title + 클릭 가능 elements (≤80)
+    """
+
+    intent: str
+    failed_action: dict[str, Any]
+    error: str | None = None
+    page_summary: _HealPageSummary
+
+
+@user_router.post("/rpa/heal")
+async def heal_action(
+    payload: _HealPayload, _me: UserRow = Depends(current_user)
+) -> dict[str, Any]:
+    """실패한 RPA 액션의 대안을 LLM 이 페이지 상태 보고 제안.
+
+    러너가 click_text 같은 매칭 실패 시 호출. LLM 이 page_summary 의 elements
+    를 살펴보고 의도에 가장 부합하는 대안 (다른 텍스트 / 좌표 클릭) 을 JSON
+    으로 응답. 응답이 null 이면 자동 복구 불가 → 러너가 원래 에러로 fail.
+
+    러너의 인증은 사용자 쿠키 세션 (RPA_HEAL_TOKEN 으로 헤더에 박을 수 있도록
+    future-proof 하지만 일단은 require_auth dependency 가 처리). 미인증이면
+    러너가 graceful 하게 healing 건너뜀.
+    """
+    import json
+
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    from app.llm.factory import build_chat_model
+
+    elements = payload.page_summary.elements[:40]
+    elements_text = "\n".join(
+        f"  - [{(e.tag or '?').lower()}] {(e.text or '').strip()[:60]!r} "
+        f"@ ({e.x}, {e.y})" + (f" id={e.id!r}" if e.id else "")
+        for e in elements
+    )
+
+    system_prompt = (
+        "당신은 RPA self-healing 어시스턴트입니다. 사용자가 만든 자동화가 실행 "
+        "중 액션 실패에 부딪혔습니다. 현재 페이지 상태를 보고 의도에 가장 부합 "
+        "하는 대안을 JSON 한 줄로 응답하세요.\n\n"
+        "가능한 대안 액션 형식:\n"
+        '  {"action": "click_text", "target": "보이는 텍스트", "nth": 0}\n'
+        '  {"action": "click_at", "x": N, "y": N}\n'
+        "  null  (적절한 대안 없음)\n\n"
+        "응답 schema (정확히 이 모양, 다른 텍스트 X):\n"
+        '  {"action": <위 셋 중 하나>, "rationale": "한 줄 이유"}\n\n'
+        "원칙:\n"
+        "- 원래 텍스트와 의미상 가장 가까운 후보를 선택 (대소문자/공백 차이 OK)\n"
+        "- click_text 가 우선, 적합한 텍스트 없을 때만 click_at\n"
+        "- 확신 없으면 action=null 로 응답 (잘못된 추측이 더 위험)"
+    )
+
+    user_msg = (
+        f"의도: {payload.intent}\n"
+        f"실패한 액션: {json.dumps(payload.failed_action, ensure_ascii=False)}\n"
+        f"에러: {payload.error or '(없음)'}\n"
+        f"페이지 URL: {payload.page_summary.url}\n"
+        f"페이지 제목: {payload.page_summary.title}\n"
+        f"클릭 가능 요소 (≤{len(elements)}):\n{elements_text or '  (없음)'}"
+    )
+
+    try:
+        llm = build_chat_model("gemini-3-pro")
+        result = await llm.ainvoke(
+            [SystemMessage(content=system_prompt), HumanMessage(content=user_msg)]
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("heal: LLM 호출 실패 %s", e)
+        return {"suggested_action": None, "rationale": f"LLM 호출 실패: {e}"}
+
+    raw = str(getattr(result, "content", "")).strip()
+    # ```json ... ``` fence 제거 — LLM 이 종종 감싸서 응답
+    if raw.startswith("```"):
+        raw = raw.strip("`").strip()
+        if raw.startswith("json"):
+            raw = raw[4:].strip()
+
+    try:
+        parsed = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return {
+            "suggested_action": None,
+            "rationale": f"LLM 응답 파싱 실패: {raw[:200]}",
+        }
+
+    action = parsed.get("action") if isinstance(parsed, dict) else None
+    rationale = (
+        parsed.get("rationale", "") if isinstance(parsed, dict) else ""
+    )
+
+    if not isinstance(action, dict) or "action" not in action:
+        return {"suggested_action": None, "rationale": rationale or "유효하지 않은 액션"}
+
+    # 허용된 액션 타입만 통과 — 러너가 임의 액션 강제 실행 못 하게
+    if action["action"] not in ("click_text", "click_at"):
+        return {"suggested_action": None, "rationale": "허용되지 않은 액션 타입"}
+
+    return {"suggested_action": action, "rationale": rationale}
+
+
 @user_router.get("/rpa/streams/current")
 async def stream_current_session(
     request: Request, me: UserRow = Depends(current_user)
@@ -423,6 +547,14 @@ class _WaitForPayload(_SessionRef):
 
 class _ExtractPayload(_SessionRef):
     selector: str
+    save_as: str | None = None
+
+
+class _AppendRowPayload(_SessionRef):
+    file: str
+    columns: list[str]
+    format: str | None = None
+    auto_timestamp: bool = True
 
 
 class _SaveScriptPayload(_SessionRef):
@@ -533,7 +665,25 @@ async def _b_extract(
     payload: _ExtractPayload, x_internal_token: str = Header(default="")
 ) -> dict[str, Any]:
     _check_internal_token(x_internal_token, "extract_text")
-    return await extract_text(payload.user_id, payload.session_id, payload.selector)
+    return await extract_text(
+        payload.user_id, payload.session_id, payload.selector, payload.save_as
+    )
+
+
+@router.post("/rpa/internal/browser/append-row", include_in_schema=False)
+@_wrap_browser_error("append_row")
+async def _b_append_row(
+    payload: _AppendRowPayload, x_internal_token: str = Header(default="")
+) -> dict[str, Any]:
+    _check_internal_token(x_internal_token, "append_row")
+    return await append_row(
+        payload.user_id,
+        payload.session_id,
+        payload.file,
+        payload.columns,
+        payload.format,
+        payload.auto_timestamp,
+    )
 
 
 @router.post("/rpa/internal/browser/page-summary", include_in_schema=False)
@@ -572,49 +722,3 @@ async def _b_save_script(
     )
 
 
-# ───── conversational edit — 기존 스크립트를 LLM 이 읽고 수정 ─────
-
-
-class _ScriptReadPayload(BaseModel):
-    user_id: int
-    script_id: int
-
-
-class _ScriptUpdatePayload(BaseModel):
-    user_id: int
-    script_id: int
-    name: str | None = None
-    description: str | None = None
-    steps: list[dict[str, Any]] | None = None
-
-
-@router.post("/rpa/internal/script/read", include_in_schema=False)
-@_wrap_browser_error("script_read")
-async def _b_script_read(
-    payload: _ScriptReadPayload, x_internal_token: str = Header(default="")
-) -> dict[str, Any]:
-    """디자이너 LLM 이 기존 자동화의 step 목록을 읽어 수정 컨텍스트로 사용."""
-    _check_internal_token(x_internal_token, "script_read")
-    row = await get_rpa_script(payload.script_id, payload.user_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
-    return row
-
-
-@router.post("/rpa/internal/script/update", include_in_schema=False)
-@_wrap_browser_error("script_update")
-async def _b_script_update(
-    payload: _ScriptUpdatePayload, x_internal_token: str = Header(default="")
-) -> dict[str, Any]:
-    """디자이너 LLM 이 사용자와 합의된 수정을 영속화. 부분 업데이트 (None=미변경)."""
-    _check_internal_token(x_internal_token, "script_update")
-    row = await update_rpa_script(
-        script_id=payload.script_id,
-        owner_id=payload.user_id,
-        name=payload.name,
-        description=payload.description,
-        steps=payload.steps,
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
-    return row

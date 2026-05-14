@@ -1,5 +1,6 @@
 from app.rpa.browser_service import (
     BrowserSessionError,
+    append_row,
     click_at,
     click_text,
     close_session,
@@ -18,6 +19,7 @@ from app.rpa.browser_service import (
 
 __all__ = [
     "BrowserSessionError",
+    "append_row",
     "click_at",
     "click_text",
     "close_session",

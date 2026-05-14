@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Download, MessagesSquare, Trash2 } from 'lucide-react'
+import { ArrowLeft, Download, Trash2 } from 'lucide-react'
 import {
   deleteRpaScript,
   fetchRpaScript,
@@ -133,13 +133,6 @@ export function RpaScriptDetailSection() {
             onDesc={setDraftDesc}
             onSave={saveDraft}
             onDelete={onDelete}
-            onAskDesigner={() =>
-              navigate('/rpa/new', {
-                state: {
-                  initialDraft: `자동화 id=${script.id} '${draftName}' 을(를) 수정하고 싶어. read_script 로 현재 내용 먼저 확인하고 어떻게 도와줄 수 있는지 알려줘.`,
-                },
-              })
-            }
           />
         )}
       </div>
@@ -164,7 +157,6 @@ function EditorHeader({
   onDesc,
   onSave,
   onDelete,
-  onAskDesigner,
 }: {
   name: string
   desc: string
@@ -174,7 +166,6 @@ function EditorHeader({
   onDesc: (v: string) => void
   onSave: () => void
   onDelete: () => void
-  onAskDesigner: () => void
 }) {
   return (
     <header className="flex items-end justify-between gap-4 border-b border-[var(--color-line)] pb-5">
@@ -207,20 +198,6 @@ function EditorHeader({
         />
       </div>
       <div className="flex flex-shrink-0 items-center gap-2">
-        <button
-          onClick={onAskDesigner}
-          title="복잡한 수정은 디자이너에게 자연어로 요청하는 게 빨라요"
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5',
-            'border border-[var(--color-line)] bg-[var(--color-surface)]',
-            'text-[12.5px] font-semibold text-[var(--color-ink-soft)]',
-            'transition-colors hover:border-[var(--color-brand)]/50',
-            'hover:text-[var(--color-brand-deep)]',
-          )}
-        >
-          <MessagesSquare className="h-3.5 w-3.5 stroke-[1.75]" />
-          디자이너에게 수정 요청
-        </button>
         <a
           href={rpaScriptExportUrl(scriptId)}
           download
