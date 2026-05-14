@@ -45,3 +45,14 @@ servers:
       - python
       - server.py
     description: 회의실 예약 + Google Calendar 일정 (사용자별 OAuth)
+
+  browser_automation:
+    transport: stdio
+    command: uv
+    args:
+      - run
+      - --directory
+      - ../mcp_servers/browser_automation
+      - python
+      - server.py
+    description: 브라우저 자동화 — RPA 디자이너 세션 (Playwright 기반)

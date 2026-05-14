@@ -32,13 +32,16 @@ export function Composer({
     ta.style.height = `${next}px`
   }, [value])
 
-  // When a prompt is filled, take focus and place cursor at end
+  // When a prompt is filled FROM OUTSIDE (e.g. 추천 prompt 클릭), take focus
+  // and place cursor at end. activeElement 가 이미 textarea 면 사용자가 직접
+  // 타이핑/편집 중 — 이 때 커서를 강제로 이동시키면 중간 backspace 가 엉뚱한
+  // 글자를 지움 (실제 발생한 버그). 외부 fill 일 때만 보정.
   useEffect(() => {
-    if (value && taRef.current) {
-      taRef.current.focus()
-      const len = taRef.current.value.length
-      taRef.current.setSelectionRange(len, len)
-    }
+    if (!value || !taRef.current) return
+    if (document.activeElement === taRef.current) return
+    taRef.current.focus()
+    const len = taRef.current.value.length
+    taRef.current.setSelectionRange(len, len)
   }, [value])
 
   const submit = () => {

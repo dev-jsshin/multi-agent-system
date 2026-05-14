@@ -5,6 +5,7 @@ import {
   Database,
   Home,
   MessagesSquare,
+  Sparkles,
   Workflow,
   Wrench,
 } from 'lucide-react'
@@ -24,7 +25,8 @@ const sections: Section[] = [
   { to: '/', icon: Home, label: '홈', exact: true },
   { to: '/chat', icon: MessagesSquare, label: '대화' },
   { to: '/workflows', icon: Workflow, label: '워크플로우' },
-  { to: '/agents', icon: Bot, label: '에이전트' },
+  { to: '/agents', icon: Bot, label: '시스템 에이전트' },
+  { to: '/my-agents', icon: Sparkles, label: '내 에이전트' },
   { to: '/tools', icon: Wrench, label: '도구' },
   { to: '/knowledge', icon: Database, label: '지식' },
   { to: '/runs', icon: Activity, label: '실행 이력' },

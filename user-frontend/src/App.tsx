@@ -49,7 +49,8 @@ function Protected() {
               <Route path="/chat" element={<ChatSection />} />
               <Route path="/workflows" element={<WorkflowsSection />} />
               <Route path="/workflows/:name" element={<WorkflowDetail />} />
-              <Route path="/agents" element={<AgentsSection />} />
+              <Route path="/agents" element={<AgentsSection scope="system" />} />
+              <Route path="/my-agents" element={<AgentsSection scope="mine" />} />
               <Route path="/agents/:name" element={<AgentDetail />} />
               <Route path="/tools" element={<ToolsSection />} />
               <Route path="/knowledge" element={<KnowledgeSection />} />

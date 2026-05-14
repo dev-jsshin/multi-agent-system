@@ -31,12 +31,25 @@ import { singleAgents } from '@/lib/catalog'
 import { cn } from '@/lib/cn'
 import type { AgentInfo } from '@/types'
 
-type Filter = 'all' | 'mine' | 'public' | 'delegated'
+type Filter = 'all' | 'public' | 'delegated'
 
-export function AgentsSection() {
+interface Props {
+  /** 'system' = 시스템·빌트인 에이전트만, 편집 불가. 'mine' = 본인 소유만, 편집·삭제·생성 가능. */
+  scope: 'system' | 'mine'
+}
+
+export function AgentsSection({ scope }: Props) {
   const { health, refresh } = useAgents()
   const { me } = useAuth()
-  const all = useMemo(() => singleAgents(health), [health])
+  const allAgents = useMemo(() => singleAgents(health), [health])
+  // scope 에 따라 가시 집합 분리. 시스템 = owner_id 가 null/undefined (YAML 빌트인 또는
+  // admin 생성), 내 = owner_id === me.id.
+  const all = useMemo(() => {
+    if (scope === 'mine') {
+      return me ? allAgents.filter((a) => a.owner_id === me.id) : []
+    }
+    return allAgents.filter((a) => a.owner_id == null)
+  }, [allAgents, scope, me])
   const delegatedSet = useMemo(() => {
     const s = new Set<string>()
     for (const a of health?.agents ?? []) for (const d of a.delegates_to ?? []) s.add(d)
@@ -51,8 +64,6 @@ export function AgentsSection() {
   const filtered = useMemo(() => {
     return all.filter((a) => {
       const isDelegated = delegatedSet.has(a.name)
-      const isMine = me != null && a.owner_id === me.id
-      if (filter === 'mine' && !isMine) return false
       if (filter === 'public' && isDelegated) return false
       if (filter === 'delegated' && !isDelegated) return false
       if (query) {
@@ -65,15 +76,14 @@ export function AgentsSection() {
       }
       return true
     })
-  }, [all, delegatedSet, filter, query, me])
+  }, [all, delegatedSet, filter, query])
 
   const counts = useMemo(() => {
     const delegated = all.filter((a) => delegatedSet.has(a.name)).length
     const withTools = all.filter((a) => (a.mcp_servers ?? []).length > 0).length
-    const mine = me ? all.filter((a) => a.owner_id === me.id).length : 0
     const direct = all.length - delegated
-    return { total: all.length, mine, direct, delegated, withTools }
-  }, [all, delegatedSet, me])
+    return { total: all.length, direct, delegated, withTools }
+  }, [all, delegatedSet])
 
   const openNew = () => {
     setEditingName(null)
@@ -96,15 +106,23 @@ export function AgentsSection() {
   return (
     <PageShell>
       <PageHeader
-        title="에이전트"
-        subtitle="시스템 에이전트와 내가 만든 에이전트. 행을 클릭해 대화를 시작하거나, 본인 소유는 편집·삭제할 수 있습니다."
+        title={scope === 'mine' ? '내 에이전트' : '시스템 에이전트'}
+        subtitle={
+          scope === 'mine'
+            ? '직접 만든 에이전트. 템플릿에서 시작해 프롬프트만 다듬으면 됩니다. 본인만 사용·편집 가능.'
+            : '플랫폼이 기본 제공하는 에이전트 (YAML 빌트인 + 관리자 정의). 누구나 사용 가능, 편집은 관리자.'
+        }
       />
 
       <StatStrip
         items={[
-          { label: '전체 에이전트', value: counts.total, accent: 'brand' },
-          { label: '내가 만든', value: counts.mine, hint: '소유 + 편집 가능', accent: 'go' },
-          { label: '직접 호출', value: counts.direct, hint: '/chat 가능' },
+          {
+            label: scope === 'mine' ? '내 에이전트' : '시스템 에이전트',
+            value: counts.total,
+            accent: 'brand',
+          },
+          { label: '직접 호출', value: counts.direct, hint: '/chat 가능', accent: 'go' },
+          { label: '위임 전용', value: counts.delegated, hint: '슈퍼바이저 경유' },
           { label: '도구 보유', value: counts.withTools, hint: 'MCP 연결' },
         ]}
       />
@@ -116,30 +134,47 @@ export function AgentsSection() {
           onChange={setFilter}
           options={[
             { value: 'all', label: '전체', count: counts.total },
-            { value: 'mine', label: '내 에이전트', count: counts.mine },
             { value: 'public', label: '직접 호출', count: counts.direct },
             { value: 'delegated', label: '위임 전용', count: counts.delegated },
           ]}
         />
-        <button
-          onClick={openNew}
-          className={cn(
-            'ml-auto inline-flex items-center gap-1.5 rounded-md',
-            'bg-[var(--color-brand)] px-3 py-1.5 text-[12.5px] font-bold text-white',
-            'shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]',
-          )}
-        >
-          <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
-          새 에이전트
-        </button>
+        {scope === 'mine' && (
+          <button
+            onClick={openNew}
+            className={cn(
+              'ml-auto inline-flex items-center gap-1.5 rounded-md',
+              'bg-[var(--color-brand)] px-3 py-1.5 text-[12.5px] font-bold text-white',
+              'shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]',
+            )}
+          >
+            <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
+            새 에이전트
+          </button>
+        )}
+        {scope === 'system' && (
+          <span className="ml-auto hidden text-[11.5px] text-[var(--color-ink-faint)] sm:inline">
+            <span className="font-mono tabular-nums text-[var(--color-ink-soft)]">
+              {filtered.length}
+            </span>{' '}
+            개 표시 중
+          </span>
+        )}
       </Toolbar>
 
       <div className="mt-5">
         {filtered.length === 0 ? (
           <EmptyHero
             icon={<Bot className="h-5 w-5 stroke-[1.5]" />}
-            title="조건에 맞는 에이전트가 없습니다"
-            hint="검색어 또는 필터를 바꿔보세요."
+            title={
+              scope === 'mine' && all.length === 0
+                ? '아직 만든 에이전트가 없어요'
+                : '조건에 맞는 에이전트가 없습니다'
+            }
+            hint={
+              scope === 'mine' && all.length === 0
+                ? '오른쪽 위 "새 에이전트" 로 템플릿에서 시작해보세요.'
+                : '검색어 또는 필터를 바꿔보세요.'
+            }
           />
         ) : (
           <ul className="overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] shadow-card">

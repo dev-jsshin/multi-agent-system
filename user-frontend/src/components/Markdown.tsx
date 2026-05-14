@@ -111,6 +111,29 @@ const components: Components = {
       {children}
     </td>
   ),
+  // RPA 디자이너가 매 step 스크린샷을 data URL 로 인라인 노출. 일반 외부 이미지도
+  // 동일 컴포넌트로 처리. 최대 폭 제한 + 카드 스타일.
+  img: ({ src, alt }) => (
+    <img
+      src={src}
+      alt={alt ?? ''}
+      className="my-3 max-h-[480px] w-auto max-w-full rounded-md border border-[var(--color-line)] shadow-card"
+      loading="lazy"
+    />
+  ),
+}
+
+/**
+ * react-markdown v9 의 default urlTransform 이 `data:` URL 을 막는다. RPA 스크린샷
+ * 같은 data:image/png base64 인라인 이미지를 허용하려면 image MIME 한정으로 통과
+ * 시킨다. 다른 data: (e.g. text/html) 은 그대로 차단되어 XSS 위험 없음.
+ */
+function _urlTransform(url: string): string {
+  if (url.startsWith('data:image/')) return url
+  // react-markdown 기본 행동을 재현 — javascript: 등 위험 scheme 차단
+  // (react-markdown 안 export 라 단순 화이트리스트로)
+  if (/^(https?:|mailto:|tel:|#|\/|\.{0,2}\/)/i.test(url)) return url
+  return ''
 }
 
 export const Markdown = memo(function Markdown({
@@ -119,7 +142,11 @@ export const Markdown = memo(function Markdown({
 }: MarkdownProps) {
   return (
     <div className={cn('text-[var(--color-ink)]', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={components}
+        urlTransform={_urlTransform}
+      >
         {children}
       </ReactMarkdown>
     </div>

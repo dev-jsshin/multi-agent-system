@@ -1,0 +1,14 @@
+[project]
+name = "browser-automation"
+version = "0.1.0"
+description = "MCP server — backend Playwright 매니저로의 thin HTTP 릴레이 (RPA 디자이너용)"
+requires-python = ">=3.12"
+# Playwright 는 backend 가 들고 있다 (long-lived 세션 유지용). MCP 서버는 stdlib
+# urllib 로 backend internal endpoint 만 호출하므로 외부 의존성 최소.
+dependencies = [
+    "mcp[cli]>=1.2.0",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,8 @@
+name: rpa_designer
+kind: agent
+model: gemini-3-pro
+temperature: 0.0
+prompt: prompt.md
+description: 브라우저 자동화를 사용자와 인터랙티브하게 디자인. 매 step 스크린샷을 보여주며 확인받고, 최종 step 목록을 RPA 스크립트로 저장.
+mcp_servers:
+  - browser_automation

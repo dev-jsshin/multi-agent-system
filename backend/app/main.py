@@ -32,7 +32,13 @@ from app.mcp import load_mcp_catalog_async  # noqa: E402
 from app.mcp import server_status as mcp_server_status  # noqa: E402
 from app.mcp import shutdown as mcp_shutdown  # noqa: E402
 from app.mcp import startup as mcp_startup  # noqa: E402
-from app.persistence import init_catalog, init_runs, init_threads  # noqa: E402
+from app.api.rpa import router as rpa_router  # noqa: E402
+from app.persistence import (  # noqa: E402
+    init_catalog,
+    init_rpa_scripts,
+    init_runs,
+    init_threads,
+)
 from app.persistence.gws_tokens import init_gws_tokens  # noqa: E402
 from app.persistence.users import init_users  # noqa: E402
 from app.workflow import load_workflows, load_workflows_async  # noqa: E402
@@ -66,6 +72,7 @@ async def lifespan(_: FastAPI):
         await init_knowledge()
         await init_catalog()
         await init_gws_tokens()
+        await init_rpa_scripts()
         await bootstrap_admin()
 
         # Warm in-process registry caches with the YAML+DB merge before
@@ -76,6 +83,12 @@ async def lifespan(_: FastAPI):
         await load_workflows_async()
 
         await mcp_startup()
+        # Playwright 매니저 — RPA 디자이너 세션이 backend 의 long-lived process 에
+        # 머물도록. lifespan 동안 단일 인스턴스 유지.
+        from app.rpa import shutdown_playwright, startup_playwright
+
+        await startup_playwright()
+        stack.push_async_callback(shutdown_playwright)
         try:
             yield
         finally:
@@ -93,6 +106,7 @@ app.include_router(runs_router)
 app.include_router(knowledge_router)
 app.include_router(agents_router)
 app.include_router(workflows_router)
+app.include_router(rpa_router)
 
 
 @app.get("/health")

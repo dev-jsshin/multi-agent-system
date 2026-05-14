@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 _GWS_PREFIX = "gws_"
 _INJECTED_FIELD = "user_id"
 
+# `gws_*` 외에도 user_id 자동 주입이 필요한 user-scoped MCP 서버 (사용자 본인의
+# 자원에만 접근하는 서버 — 세션 / 스크립트 등). 이 set 에 추가하면 wrapper 가
+# user_id 인자를 LLM 시야에서 가려 ContextVar 에서 자동 주입한다.
+_USER_SCOPED_NON_GWS = frozenset({"browser_automation"})
+
 
 def _field_names(schema: Any) -> set[str]:
     """Pydantic v1 / v2 / dict 셰입을 모두 핸들."""
@@ -109,7 +114,9 @@ def _resolve_user_id(tool_name: str) -> int:
 
 
 def is_gws_server(name: str) -> bool:
-    return name.startswith(_GWS_PREFIX)
+    """이름이 historical — 실제 의미는 "user_id 자동 주입 필요한 user-scoped 서버"
+    (`gws_*` prefix + `_USER_SCOPED_NON_GWS` set)."""
+    return name.startswith(_GWS_PREFIX) or name in _USER_SCOPED_NON_GWS
 
 
 def wrap_if_gws(server_name: str, tool: BaseTool) -> BaseTool:

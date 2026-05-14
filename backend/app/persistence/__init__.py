@@ -11,6 +11,13 @@ from app.persistence.catalog import (
     upsert_custom_mcp_server,
     upsert_custom_workflow,
 )
+from app.persistence.rpa_scripts import (
+    delete_rpa_script,
+    get_rpa_script,
+    init_rpa_scripts,
+    list_rpa_scripts,
+    upsert_rpa_script,
+)
 from app.persistence.runs import (
     RunRecorder,
     get_run,
@@ -34,16 +41,20 @@ __all__ = [
     "delete_custom_agent",
     "delete_custom_mcp_server",
     "delete_custom_workflow",
+    "delete_rpa_script",
     "delete_thread",
     "get_custom_agent_owner",
+    "get_rpa_script",
     "get_run",
     "get_thread",
     "init_catalog",
+    "init_rpa_scripts",
     "init_runs",
     "init_threads",
     "list_custom_agents",
     "list_custom_mcp_servers",
     "list_custom_workflows",
+    "list_rpa_scripts",
     "list_runs",
     "list_threads",
     "new_run_id",
@@ -51,5 +62,6 @@ __all__ = [
     "upsert_custom_agent",
     "upsert_custom_mcp_server",
     "upsert_custom_workflow",
+    "upsert_rpa_script",
     "upsert_thread",
 ]

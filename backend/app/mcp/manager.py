@@ -46,17 +46,21 @@ def _build_connection(cfg: Any, server_name: str) -> dict[str, Any]:
     if cfg.transport == "stdio":
         # Merge inherited env so the subprocess sees PATH, HOME, etc.
         merged_env = {**os.environ, **(cfg.env or {})}
-        # gws_* MCP 서버에 backend 인트로스펙션 정보를 주입 — 서버가
-        # /auth/gws/internal/token 으로 사용자 토큰을 가져올 때 사용한다.
-        if server_name.startswith("gws_"):
+        # backend internal endpoint 호출이 필요한 MCP 서버 (사용자 토큰 fetch
+        # 또는 long-lived backend 자원 접근) 에 환경변수 주입.
+        # - gws_*           → /auth/gws/internal/token 으로 사용자 OAuth 토큰
+        # - browser_automation → /rpa/internal/browser/* 로 Playwright 세션
+        needs_backend = server_name.startswith("gws_") or server_name == "browser_automation"
+        if needs_backend:
             from app.api.gws import INTERNAL_GWS_TOKEN  # 지연 import — 순환 방지
             merged_env.setdefault(
                 "GWS_BACKEND_URL",
                 os.environ.get("GWS_BACKEND_URL", "http://localhost:8000"),
             )
             merged_env["GWS_INTERNAL_TOKEN"] = INTERNAL_GWS_TOKEN
-            # gws_mail → mail, gws_drive → drive 같이 service key 추출.
-            merged_env["GWS_SERVICE"] = server_name[len("gws_") :]
+            if server_name.startswith("gws_"):
+                # gws_mail → mail 같이 service key 추출 (gws_common 이 읽음).
+                merged_env["GWS_SERVICE"] = server_name[len("gws_") :]
         return {
             "transport": "stdio",
             "command": cfg.command,
