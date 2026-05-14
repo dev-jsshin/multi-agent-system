@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import os
 import secrets
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.gws import INTERNAL_GWS_TOKEN
@@ -89,6 +91,7 @@ async def export_my_script(
         raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
     import json
     import re
+    from urllib.parse import quote
 
     payload = {
         "schema_version": 1,
@@ -97,16 +100,23 @@ async def export_my_script(
         "exported_at": row.get("updated_at"),
         "steps": row.get("steps", []),
     }
-    # 한글 파일명도 안전하게 — 영숫자/한글만 남기고 나머지는 _ 로.
+    # 파일명 정제 — 영숫자/한글/.-_ 만 남기고 나머지는 _ 로.
     safe_name = re.sub(r"[^\w가-힣\-.]+", "_", row["name"]).strip("_") or "script"
+    filename = f"{safe_name}.rpa.json"
+    # RFC 5987 filename* 는 한글을 반드시 percent-encode 해야 일부 브라우저 (Edge, 구
+    # Safari) 가 fallback 안 거치고 정상 인식. plain filename= 은 ASCII fallback.
+    ascii_fallback = re.sub(r"[^\x20-\x7e]+", "_", filename) or "script.rpa.json"
+    encoded = quote(filename, safe="._-")
     body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     return Response(
         content=body,
-        media_type="application/json",
+        # application/json 은 일부 브라우저가 inline preview 시도 — octet-stream 으로
+        # 다운로드 강제. 사용자는 어차피 디스크에 저장 후 러너에 먹임.
+        media_type="application/octet-stream",
         headers={
             "Content-Disposition": (
-                f"attachment; filename=\"{safe_name}.rpa.json\"; "
-                f"filename*=UTF-8''{safe_name}.rpa.json"
+                f"attachment; filename=\"{ascii_fallback}\"; "
+                f"filename*=UTF-8''{encoded}"
             ),
         },
     )
@@ -119,6 +129,76 @@ async def delete_my_script(
     ok = await delete_rpa_script(script_id, me.id)
     if not ok:
         raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
+
+
+# ───────── 러너 바이너리 호스팅 ─────────
+#
+# `runner/build.py` 가 `runner/dist/` 에 OS/arch 별 산출물과 manifest.json 을
+# 쓴다. 이 두 엔드포인트가 그걸 그대로 서빙. CI (Phase 2e) 가 windows-latest /
+# macos-latest 양쪽에서 빌드해 같은 manifest 에 누적하면 모든 OS 한 곳에서 받음.
+#
+# 보안: require_auth 안에 있어 로그인한 사용자만 다운로드 가능. 바이너리는
+# public 한 도구지만 무차별 다운로드 봇은 차단.
+
+# 레포 루트 기준 runner/dist/ — 운영 배포 시엔 RUNNER_DIST_DIR env 로 오버라이드.
+_RUNNER_DIST_DIR = os.environ.get("RUNNER_DIST_DIR") or str(
+    Path(__file__).resolve().parents[3] / "runner" / "dist"
+)
+
+
+def _runner_dist() -> Path:
+    return Path(_RUNNER_DIST_DIR)
+
+
+@user_router.get("/rpa/runner/manifest")
+async def runner_manifest(me: UserRow = Depends(current_user)) -> dict[str, Any]:
+    """사용 가능한 OS/arch 빌드 목록 + 크기 + 버전.
+
+    프론트엔드가 이걸 보고 사용자 OS 에 맞는 빌드만 활성화. 없으면 "곧" 표시.
+    """
+    manifest_path = _runner_dist() / "manifest.json"
+    if not manifest_path.exists():
+        return {"builds": {}, "version": None}
+    try:
+        import json
+
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("runner manifest read failed: %s", e)
+        return {"builds": {}, "version": None, "error": str(e)}
+
+
+@user_router.get("/rpa/runner/download")
+async def runner_download(
+    os: str, me: UserRow = Depends(current_user)
+) -> FileResponse:
+    """OS/arch 키 (`macos-arm64`, `windows-x86_64` 등) 로 바이너리 다운로드.
+
+    manifest 에 없거나 파일이 없으면 404 — 사용자가 "곧 / 지원 예정" 으로 보게.
+    """
+    manifest_path = _runner_dist() / "manifest.json"
+    if not manifest_path.exists():
+        raise HTTPException(status_code=404, detail="러너 빌드 산출물이 없습니다.")
+    import json
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"manifest 읽기 실패: {e}") from e
+
+    entry = manifest.get("builds", {}).get(os)
+    if not entry:
+        raise HTTPException(
+            status_code=404, detail=f"'{os}' 빌드는 아직 준비되지 않았습니다."
+        )
+    file_path = _runner_dist() / entry["file"]
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="러너 파일이 누락되었습니다.")
+    return FileResponse(
+        path=str(file_path),
+        media_type="application/octet-stream",
+        filename=entry["file"],
+    )
 
 
 @user_router.get("/rpa/streams/current")

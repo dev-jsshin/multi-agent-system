@@ -11,6 +11,7 @@ import {
   listRpaScripts,
   type RpaScriptSummary,
 } from '@/api/rpa'
+import { RunnerDownloadCard } from '@/components/RunnerDownloadCard'
 import { relativeTime } from '@/components/ThreadRow'
 import {
   Directory,
@@ -90,8 +91,8 @@ export function RpaSection() {
   return (
     <PageShell>
       <PageHeader
-        title="자동화"
-        subtitle="브라우저 작업을 자연어로 지시하면 RPA 디자이너가 단계별로 따라하며 스크립트를 만들어요. 만든 스크립트는 로컬 러너로 다시 돌릴 수 있습니다 (Phase 2 예정)."
+        title="내 RPA"
+        subtitle="브라우저 작업을 자연어로 지시하면 디자이너가 단계별로 따라하며 스크립트를 만들어요. 저장된 스크립트는 로컬 러너로 본인 PC 의 Chrome 에서 재생됩니다."
         right={
           <button
             onClick={startNew}
@@ -106,6 +107,8 @@ export function RpaSection() {
           </button>
         }
       />
+
+      <RunnerDownloadCard />
 
       <StatStrip
         items={[

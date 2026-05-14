@@ -36,12 +36,19 @@ uv run rpa-runner path/to/script.rpa.json --slow 200   # 슬로우모션 200ms
 
 ```bash
 uv sync --extra build
-uv run python build.py             # 현재 OS 용 — dist/rpa-runner(.exe)
-uv run python build.py --clean     # 캐시 비우고 재빌드
+uv run python build.py             # 현재 OS 용 — dist/rpa-runner-<os-arch>.zip
+uv run python build.py --clean     # build/ 캐시 비우고 재빌드 (dist/ 의 다른 OS 산출물 유지)
 ```
 
-cross-compile 불가 — Windows .exe 는 Windows 에서, macOS 빌드는 macOS 에서.
-배포 시엔 GitHub Actions matrix (windows-latest + macos-latest) 권장.
+빌드 산출물:
+- `dist/rpa-runner-<os>-<arch>` (실행파일 본체)
+- `dist/rpa-runner-<os>-<arch>.zip` (배포용 — 브라우저 다운로드 시 +x 보존)
+- `dist/manifest.json` (backend 가 OS/arch 별 빌드 lookup 에 사용)
+
+cross-compile 불가 — Windows .exe 는 Windows 머신에서, macOS 빌드는 macOS 머신에서
+각각 build.py 실행. 산출물을 backend 의 `runner/dist/` (또는 `RUNNER_DIST_DIR`)
+에 모아 두면 `/api/rpa/runner/download?os=...` 로 즉시 서빙됨. 러너 코드가 자주
+바뀌지 않으니 1회성 수동 빌드로 충분.
 
 ## 스크립트 포맷
 
@@ -69,7 +76,7 @@ cross-compile 불가 — Windows .exe 는 Windows 에서, macOS 빌드는 macOS 
 
 - [x] 2a. 스크립트 export JSON 다운로드
 - [x] 2b. 러너 CLI (Python 설치 환경)
-- [x] 2c. PyInstaller 빌드 설정 (`build.py`) — Windows / macOS 각 OS 에서 빌드
+- [x] 2c. PyInstaller 빌드 설정 (`build.py`) — 각 OS 에서 빌드
+- [x] 2f. backend 에 빌드 산출물 호스팅 (`/api/rpa/runner/{manifest,download}`) + 웹 UI 활성화
 - [ ] 2d. 코드 서명 (macOS Apple Developer, Windows Authenticode) — 첫 실행 마찰 제거
-- [ ] 2e. GitHub Actions CI matrix — 자동 빌드 + Release 업로드
-- [ ] 2f. backend 에 빌드 산출물 호스팅 + 웹 UI "러너 다운로드" 활성화
+- [ ] Windows 빌드 — Windows 머신에서 수동 빌드 후 산출물 서버에 업로드 (필요해질 때)

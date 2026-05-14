@@ -24,22 +24,75 @@ from runner.executor import StepError, run_steps
 def _pick_script_via_dialog() -> Path | None:
     """비개발자가 .exe 더블클릭한 경우 — 인자 없으니 파일 picker GUI 띄우기.
 
-    tkinter 는 stdlib 라 추가 의존성 없음. 사용자가 취소하면 None.
-    """
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-    except ImportError:
-        return None
+    OS 별로 네이티브 다이얼로그를 호출. tkinter 는 PyInstaller 번들 + macOS
+    Apple Silicon 조합에서 `setAllowedFileTypes` 에서 NSException 으로 죽는
+    이슈가 있어 macOS 는 `osascript` 로, Windows 는 PowerShell 로 대체.
 
-    root = tk.Tk()
-    root.withdraw()
-    path = filedialog.askopenfilename(
-        title="RPA 스크립트 선택",
-        filetypes=[("RPA 스크립트", "*.rpa.json *.json"), ("모든 파일", "*.*")],
-    )
-    root.destroy()
-    return Path(path) if path else None
+    사용자가 취소하면 None.
+    """
+    import platform
+    import subprocess
+
+    system = platform.system()
+    try:
+        if system == "Darwin":
+            # AppleScript `choose file` — 네이티브 NSOpenPanel. JSON 으로 제한.
+            script = (
+                'POSIX path of (choose file with prompt "RPA 스크립트 선택" '
+                'of type {"json", "public.json"})'
+            )
+            r = subprocess.run(
+                ["osascript", "-e", script], capture_output=True, text=True
+            )
+            if r.returncode != 0:
+                return None  # 사용자 취소 또는 실패
+            path = r.stdout.strip()
+            return Path(path) if path else None
+
+        if system == "Windows":
+            # PowerShell + WinForms OpenFileDialog.
+            ps = (
+                "Add-Type -AssemblyName System.Windows.Forms;"
+                "$f=New-Object System.Windows.Forms.OpenFileDialog;"
+                "$f.Title='RPA 스크립트 선택';"
+                "$f.Filter='RPA 스크립트 (*.json)|*.json|모든 파일 (*.*)|*.*';"
+                "if($f.ShowDialog() -eq 'OK'){Write-Output $f.FileName}"
+            )
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps],
+                capture_output=True,
+                text=True,
+            )
+            if r.returncode != 0:
+                return None
+            path = r.stdout.strip()
+            return Path(path) if path else None
+
+        # Linux / 기타 — tkinter 가 가장 보편적. 실패 시 None.
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+        except ImportError:
+            print(
+                "파일 선택창을 띄울 수 없습니다. 인자로 .rpa.json 경로를 전달하세요.",
+                file=sys.stderr,
+            )
+            return None
+
+        root = tk.Tk()
+        root.withdraw()
+        path = filedialog.askopenfilename(
+            title="RPA 스크립트 선택",
+            filetypes=[("RPA 스크립트", "*.json"), ("모든 파일", "*")],
+        )
+        root.destroy()
+        return Path(path) if path else None
+    except Exception as e:  # noqa: BLE001
+        print(
+            f"파일 선택창 호출 실패: {e}. 인자로 .rpa.json 경로를 직접 전달하세요.",
+            file=sys.stderr,
+        )
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

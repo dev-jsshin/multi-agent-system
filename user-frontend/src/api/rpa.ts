@@ -39,3 +39,29 @@ export async function deleteRpaScript(id: number): Promise<void> {
 export function rpaScriptExportUrl(id: number): string {
   return `/api/rpa-scripts/${id}/export`
 }
+
+export interface RpaRunnerBuild {
+  file: string
+  size: number
+  built_at: number
+  version: string
+}
+
+export interface RpaRunnerManifest {
+  builds: Record<string, RpaRunnerBuild>
+  version: string | null
+  updated_at?: number
+  error?: string
+}
+
+export async function fetchRunnerManifest(
+  signal?: AbortSignal,
+): Promise<RpaRunnerManifest> {
+  const r = await fetch('/api/rpa/runner/manifest', { signal })
+  if (!r.ok) throw new Error(`runner manifest fetch failed: ${r.status}`)
+  return (await r.json()) as RpaRunnerManifest
+}
+
+export function runnerDownloadUrl(osKey: string): string {
+  return `/api/rpa/runner/download?os=${encodeURIComponent(osKey)}`
+}
