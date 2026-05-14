@@ -35,7 +35,30 @@ export async function deleteRpaScript(id: number): Promise<void> {
   if (!r.ok) throw new Error(`rpa script delete failed: ${r.status}`)
 }
 
-/** 로컬 러너용 JSON 다운로드. 브라우저가 attachment 로 받아 사용자 디스크에 저장. */
+/** 부분 업데이트 — 보내지 않은 필드는 미변경. */
+export interface RpaUpdatePayload {
+  name?: string
+  description?: string | null
+  steps?: Array<Record<string, unknown>>
+}
+
+export async function updateRpaScript(
+  id: number,
+  payload: RpaUpdatePayload,
+): Promise<RpaScriptSummary> {
+  const r = await fetch(`/api/rpa-scripts/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!r.ok) {
+    const detail = await r.text()
+    throw new Error(detail || `rpa script update failed: ${r.status}`)
+  }
+  return (await r.json()) as RpaScriptSummary
+}
+
+/** RPA Runner 용 JSON 다운로드. 브라우저가 attachment 로 받아 사용자 디스크에 저장. */
 export function rpaScriptExportUrl(id: number): string {
   return `/api/rpa-scripts/${id}/export`
 }

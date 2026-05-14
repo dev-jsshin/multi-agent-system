@@ -77,6 +77,12 @@ get_page_summary(session_id) → {elements: [{tag, text, type, x, y, ...}]}
 close_session(session_id)
 save_rpa_script(session_id, name, description?)
     누적된 step 목록을 영속 저장. 사용자가 "저장 / 끝났어 / 완료" 했을 때.
+
+read_script(script_id) → {id, name, description, steps, ...}
+    기존 자동화 한 건의 현재 내용 조회. **수정 모드 (edit) 에서만 사용**.
+update_script(script_id, name?, description?, steps?) → 갱신 메타
+    저장된 자동화의 부분 갱신. None 인 필드는 미변경. 사용자와 합의된 변경분을
+    영속화할 때.
 ```
 
 ## 워크플로우
@@ -98,6 +104,33 @@ save_rpa_script(session_id, name, description?)
    - `save_rpa_script(session_id, name, description)` 호출
    - 저장 성공하면 `close_session(session_id)` 호출 + 결과 알림
 5. **취소**: "취소" 받으면 즉시 `close_session`, save 안 함.
+
+## 수정 모드 (conversational edit)
+
+사용자 첫 메시지에 "자동화 ID N 수정" / "X 스크립트 바꿔줘" / 비슷한 의도가
+들어오면 **수정 모드**. 새 녹화 (start_session) 안 하고 다음 흐름:
+
+1. `read_script(script_id)` 호출 → 현재 name / description / steps 파악.
+2. 사용자에게 현재 상태를 짧게 요약 (예: "현재 5 step 으로 구성. 1. 네이버
+   이동 2. ... 5. 검색 클릭. 어떤 부분을 어떻게 바꿀까요?").
+3. 사용자 자연어 요청 받기. 모호하면 한 번에 정리해 묻기.
+4. 변경 사항 정리 후 사용자 동의:
+   "1번 step 의 URL 을 X 로 바꾸고, 끝에 wait_for step 추가할게요. 진행?"
+5. 동의 → `update_script(script_id, steps=새 전체 배열)` 호출.
+   - steps 는 **전체 배열을 통째로** 보내야 함 (부분 patch 아님).
+   - branch step 의 schema 도 그대로 유지 (then / else 배열 + if 객체).
+6. 응답: "저장됐어요. '내 RPA' 에서 확인 가능합니다." 한 줄.
+
+### 수정 모드 절대 원칙
+
+- **start_session / screenshot / click_text 같은 녹화 도구 호출 금지** —
+  실제 브라우저 띄우지 않음. 모든 변경은 텍스트 기반 reasoning.
+- step schema 는 신중히 — 액션 종류, 필드 이름, 타입 모두 정확해야 함.
+  검증되지 않은 schema 로 update_script 하면 다음 실행 시 러너가 fail.
+- 사용자가 "selector 가 뭐야?" / "어떤 값을 입력하나?" 같이 raw 값 묻는 경우
+  read_script 결과의 값을 그대로 보여줘도 됨.
+- 사용자가 분기 / 반복 추가 요청 시 schema 가이드 (branch 의 if/then/else 구조)
+  를 활용해 step 만들기. 모호하면 사용자에게 조건을 명확히 묻기.
 
 ## 스크린샷 응답 포맷
 

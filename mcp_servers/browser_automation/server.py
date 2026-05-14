@@ -219,5 +219,70 @@ def save_rpa_script(
     )
 
 
+# ───────── conversational edit — 기존 스크립트 수정 ─────────
+
+
+@mcp.tool()
+def read_script(user_id: int, script_id: int) -> dict[str, Any]:
+    """기존 RPA 자동화 한 건의 현재 내용 조회.
+
+    Args:
+        script_id: 사용자가 수정 요청한 자동화의 ID.
+
+    Returns:
+        {id, name, description, steps, created_at, updated_at, ...}
+
+    사용 시점: 사용자가 "X 자동화 수정해줘" 요청 → 가장 먼저 호출해 현재
+    step 목록을 파악. 이후 사용자와 변경 사항을 합의하고 update_script 로 저장.
+    """
+    return _backend_call(
+        "/rpa/internal/script/read",
+        {"user_id": user_id, "script_id": script_id},
+    )
+
+
+@mcp.tool()
+def update_script(
+    user_id: int,
+    script_id: int,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+    steps: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """저장된 RPA 자동화의 부분 갱신. None 인 필드는 미변경.
+
+    Args:
+        script_id: 수정 대상 ID
+        name: 새 이름 (선택)
+        description: 새 설명 (선택)
+        steps: 새 step 배열 — 전체 교체 (선택). branch / 중첩 모두 지원.
+
+    Returns:
+        갱신된 메타 {id, name, description, step_count, updated_at, ...}
+
+    Step schema (러너 + 시각 에디터와 동일):
+        navigate    {action, url}
+        click_text  {action, target, nth}
+        click_at    {action, x, y}
+        type        {action, selector, value, is_password}
+        wait_for    {action, selector, timeout_ms}
+        extract     {action, selector}
+        branch      {action, if: {type: "visible"|"not_visible", selector}, then: [...], else: [...]}
+
+    사용 시점: read_script 후 사용자와 합의된 변경분을 영속화할 때. 변경 후
+    "저장됐어요" 한 줄 안내.
+    """
+    return _backend_call(
+        "/rpa/internal/script/update",
+        {
+            "user_id": user_id,
+            "script_id": script_id,
+            "name": name,
+            "description": description,
+            "steps": steps,
+        },
+    )
+
+
 if __name__ == "__main__":
     mcp.run()

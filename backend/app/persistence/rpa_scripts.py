@@ -117,6 +117,68 @@ async def get_rpa_script(script_id: int, owner_id: int) -> dict[str, Any] | None
     return d
 
 
+async def update_rpa_script(
+    *,
+    script_id: int,
+    owner_id: int,
+    name: str | None = None,
+    description: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """부분 업데이트 — None 인 필드는 건드리지 않음.
+
+    인라인 편집 (사용자가 step 일부 수정 / 순서변경 / 삭제) 용. owner 검증
+    포함, 다른 사용자 스크립트엔 영향 0. (owner_id, name) UNIQUE 제약은
+    upsert 와 동일하게 적용 — 중복 이름이면 23505 raise.
+    """
+    sets: list[str] = []
+    args: list[Any] = []
+    idx = 1
+
+    if name is not None:
+        sets.append(f"name = ${idx}")
+        args.append(name)
+        idx += 1
+    if description is not None:
+        sets.append(f"description = ${idx}")
+        args.append(description)
+        idx += 1
+    if steps is not None:
+        sets.append(f"steps = ${idx}::jsonb")
+        args.append(json.dumps(steps))
+        idx += 1
+
+    if not sets:
+        # 변경 사항 없으면 그냥 현재 row 조회 후 반환.
+        async with acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, name, description,
+                       jsonb_array_length(steps) AS step_count,
+                       created_at, updated_at
+                FROM rpa_scripts WHERE id = $1 AND owner_id = $2
+                """,
+                script_id,
+                owner_id,
+            )
+        return dict(row) if row else None
+
+    sets.append(f"updated_at = ${idx}")
+    args.append(time.time())
+    idx += 1
+    args.extend([script_id, owner_id])
+
+    sql = (
+        f"UPDATE rpa_scripts SET {', '.join(sets)} "
+        f"WHERE id = ${idx} AND owner_id = ${idx + 1} "
+        "RETURNING id, name, description, "
+        "jsonb_array_length(steps) AS step_count, created_at, updated_at"
+    )
+    async with acquire() as conn:
+        row = await conn.fetchrow(sql, *args)
+    return dict(row) if row else None
+
+
 async def delete_rpa_script(script_id: int, owner_id: int) -> bool:
     async with acquire() as conn:
         result = await conn.execute(

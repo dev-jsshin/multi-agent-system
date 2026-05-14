@@ -59,8 +59,49 @@ def _dispatch(page: Page, step: dict[str, Any]) -> None:
         text = loc.inner_text()
         # extract 결과는 stdout 으로 — 사용자가 grep / 파이프할 수 있게.
         print(f"    ↳ extracted: {text}", flush=True)
+    elif action == "branch":
+        _branch(page, step)
     else:
         raise StepError(f"unknown action: {action!r}")
+
+
+def _branch(page: Page, step: dict[str, Any]) -> None:
+    """조건부 분기 — if 평가 후 then 또는 else 의 step 들을 순차 실행.
+
+    schema:
+        {
+          "action": "branch",
+          "if":   {"type": "visible" | "not_visible", "selector": "..."},
+          "then": [step, step, ...],
+          "else": [step, step, ...]   # optional
+        }
+    """
+    cond = step.get("if") or {}
+    matched = _eval_condition(page, cond)
+    branch_key = "then" if matched else "else"
+    branch_steps = step.get(branch_key) or []
+    print(
+        f"    ↳ 조건 {cond.get('type', '?')}({cond.get('selector', '')}) "
+        f"→ {'TRUE' if matched else 'FALSE'} → {branch_key} ({len(branch_steps)}개)",
+        flush=True,
+    )
+    if not isinstance(branch_steps, list):
+        raise StepError(f"branch.{branch_key} 가 배열이 아님")
+    # 중첩 재귀 호출.
+    run_steps(page, branch_steps)
+
+
+def _eval_condition(page: Page, cond: dict[str, Any]) -> bool:
+    """조건 평가 — visible / not_visible 만 1차 지원. 알 수 없으면 False (= else)."""
+    t = cond.get("type")
+    sel = cond.get("selector")
+    if t in ("visible", "not_visible") and sel:
+        try:
+            visible = page.locator(str(sel)).first.is_visible()
+        except Exception:  # noqa: BLE001
+            visible = False
+        return visible if t == "visible" else not visible
+    return False
 
 
 def _click_text(page: Page, text: str, nth: int) -> None:
@@ -127,6 +168,9 @@ def _describe(step: dict[str, Any]) -> str:
         return f"대기 [{step.get('selector')}] ≤ {step.get('timeout_ms', 5000)}ms"
     if a == "extract":
         return f"추출 [{step.get('selector')}]"
+    if a == "branch":
+        cond = step.get("if") or {}
+        return f"분기 if {cond.get('type', '?')}({cond.get('selector', '')})"
     return a
 
 

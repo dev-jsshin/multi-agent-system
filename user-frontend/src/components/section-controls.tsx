@@ -46,10 +46,24 @@ export const TYPE = {
     'font-mono text-[24px] font-bold tabular-nums leading-none tracking-[-0.01em] text-[var(--color-ink)]',
 }
 
-export function PageShell({ children }: { children: ReactNode }) {
+export function PageShell({
+  children,
+  wide,
+}: {
+  children: ReactNode
+  /** wide=true 면 max-width 제한 해제 — 시각 에디터처럼 큰 캔버스가 필요한 페이지용. */
+  wide?: boolean
+}) {
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="mx-auto w-full max-w-6xl px-8 py-8">{children}</div>
+      <div
+        className={cn(
+          'mx-auto w-full px-8 py-8',
+          wide ? 'max-w-[1600px]' : 'max-w-6xl',
+        )}
+      >
+        {children}
+      </div>
     </div>
   )
 }

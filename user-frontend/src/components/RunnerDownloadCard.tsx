@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn'
 import { TYPE } from './section-controls'
 
 /* ─────────────────────────────────────────────────────────────
-   로컬 러너 다운로드 카드 — /rpa 라이브러리 상단에 위치.
+   RPA Runner 다운로드 카드 — /rpa 라이브러리 상단에 위치.
    두 OS (macOS / Windows) 를 항상 동시 노출. 사용자 UA 로 추정된 OS 는
    "추천" 배지 + 강조 배경. 빌드 산출물 없는 OS 는 disabled + "준비 중".
    ───────────────────────────────────────────────────────────── */
@@ -76,7 +76,7 @@ export function RunnerDownloadCard() {
         <div className="flex-1 px-6 py-5">
           <div className="flex items-baseline gap-2.5">
             <h2 className="break-keep text-[14px] font-bold tracking-tight text-[var(--color-ink)]">
-              로컬 러너
+              RPA Runner
             </h2>
             {manifest?.version && (
               <span className={cn('font-mono', TYPE.metaValue)}>
@@ -86,12 +86,10 @@ export function RunnerDownloadCard() {
           </div>
           <p
             className={cn(
-              'break-keep mt-1 max-w-md',
-              'text-[12.5px] leading-[1.55] text-[var(--color-ink-soft)]',
+              'break-keep mt-1 text-[12.5px] text-[var(--color-ink-soft)]',
             )}
           >
-            저장된 자동화를 본인 PC 의 Chrome 으로 재생. 1회 설치 후엔 매번
-            웹 → 스크립트 다운로드 → 더블클릭만 하면 됩니다.
+            저장된 스크립트를 본인 Chrome 에서 재생합니다.
           </p>
         </div>
 

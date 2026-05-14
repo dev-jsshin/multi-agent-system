@@ -25,15 +25,19 @@ export function ChatSection({ lockedAgent }: ChatSectionProps = {}) {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // /agents · /workflows 카드에서 진입한 경우 → 그 runnable 로 새 대화 시작.
-  // lockedAgent 모드에서는 targetAgent state 를 무시 (강제 고정 우선).
+  // /agents · /workflows · /rpa 카드에서 진입한 경우 → 그 runnable 로 새 대화 시작.
+  // lockedAgent 모드에서도 initialDraft 는 처리 (composer 자동 채움). targetAgent
+  // 는 lockedAgent 가 우선이라 무시.
   useEffect(() => {
-    if (lockedAgent) return
-    const target = (location.state as { targetAgent?: string } | null)?.targetAgent
-    if (!target) return
+    const st = location.state as
+      | { targetAgent?: string; initialDraft?: string }
+      | null
+    const target = st?.targetAgent
+    const initialDraft = st?.initialDraft
+    if (!target && !initialDraft) return
     if (chat.threadId) chat.newChat()
-    chat.selectAgent(target)
-    setDraft('')
+    if (target && !lockedAgent) chat.selectAgent(target)
+    setDraft(initialDraft ?? '')
     navigate(location.pathname, { replace: true, state: null })
   }, [location, chat, navigate, lockedAgent])
 

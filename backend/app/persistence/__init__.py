@@ -16,6 +16,7 @@ from app.persistence.rpa_scripts import (
     get_rpa_script,
     init_rpa_scripts,
     list_rpa_scripts,
+    update_rpa_script,
     upsert_rpa_script,
 )
 from app.persistence.runs import (
@@ -59,6 +60,7 @@ __all__ = [
     "list_threads",
     "new_run_id",
     "rename_thread",
+    "update_rpa_script",
     "upsert_custom_agent",
     "upsert_custom_mcp_server",
     "upsert_custom_workflow",

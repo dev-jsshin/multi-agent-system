@@ -30,6 +30,7 @@ from app.persistence import (
     delete_rpa_script,
     get_rpa_script,
     list_rpa_scripts,
+    update_rpa_script,
     upsert_rpa_script,
 )
 from app.persistence.users import UserRow
@@ -80,7 +81,7 @@ async def get_my_script(
 async def export_my_script(
     script_id: int, me: UserRow = Depends(current_user)
 ) -> Response:
-    """로컬 러너에 먹일 수 있는 단일 JSON 파일로 export.
+    """RPA Runner 에 먹일 수 있는 단일 JSON 파일로 export.
 
     Content-Disposition 으로 다운로드 강제. 파일 포맷: 러너가 인식하는 schema
     버전 (`schema_version`) + 메타 + steps. owner_id 같은 backend-only 필드는
@@ -120,6 +121,44 @@ async def export_my_script(
             ),
         },
     )
+
+
+class _UpdateScriptPayload(BaseModel):
+    """PATCH /rpa-scripts/{id} 본문. 모든 필드 optional — None 인 건 미변경."""
+
+    name: str | None = None
+    description: str | None = None
+    steps: list[dict[str, Any]] | None = None
+
+
+@user_router.patch("/rpa-scripts/{script_id}")
+async def update_my_script(
+    script_id: int,
+    payload: _UpdateScriptPayload,
+    me: UserRow = Depends(current_user),
+) -> dict[str, Any]:
+    """인라인 편집용 — name / description / steps 중 보낸 필드만 갱신.
+
+    중복 이름이면 23505 (asyncpg UniqueViolationError) — 409 로 변환해 안내.
+    """
+    try:
+        row = await update_rpa_script(
+            script_id=script_id,
+            owner_id=me.id,
+            name=payload.name,
+            description=payload.description,
+            steps=payload.steps,
+        )
+    except Exception as e:  # noqa: BLE001
+        # asyncpg.UniqueViolationError 의 sqlstate 23505.
+        if getattr(e, "sqlstate", None) == "23505":
+            raise HTTPException(
+                status_code=409, detail="같은 이름의 자동화가 이미 있습니다."
+            ) from e
+        raise
+    if row is None:
+        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
+    return row
 
 
 @user_router.delete("/rpa-scripts/{script_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -531,3 +570,51 @@ async def _b_save_script(
         description=payload.description,
         steps=steps,
     )
+
+
+# ───── conversational edit — 기존 스크립트를 LLM 이 읽고 수정 ─────
+
+
+class _ScriptReadPayload(BaseModel):
+    user_id: int
+    script_id: int
+
+
+class _ScriptUpdatePayload(BaseModel):
+    user_id: int
+    script_id: int
+    name: str | None = None
+    description: str | None = None
+    steps: list[dict[str, Any]] | None = None
+
+
+@router.post("/rpa/internal/script/read", include_in_schema=False)
+@_wrap_browser_error("script_read")
+async def _b_script_read(
+    payload: _ScriptReadPayload, x_internal_token: str = Header(default="")
+) -> dict[str, Any]:
+    """디자이너 LLM 이 기존 자동화의 step 목록을 읽어 수정 컨텍스트로 사용."""
+    _check_internal_token(x_internal_token, "script_read")
+    row = await get_rpa_script(payload.script_id, payload.user_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
+    return row
+
+
+@router.post("/rpa/internal/script/update", include_in_schema=False)
+@_wrap_browser_error("script_update")
+async def _b_script_update(
+    payload: _ScriptUpdatePayload, x_internal_token: str = Header(default="")
+) -> dict[str, Any]:
+    """디자이너 LLM 이 사용자와 합의된 수정을 영속화. 부분 업데이트 (None=미변경)."""
+    _check_internal_token(x_internal_token, "script_update")
+    row = await update_rpa_script(
+        script_id=payload.script_id,
+        owner_id=payload.user_id,
+        name=payload.name,
+        description=payload.description,
+        steps=payload.steps,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
+    return row

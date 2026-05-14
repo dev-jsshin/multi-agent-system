@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Download,
   ListChecks,
+  Pencil,
   Plus,
   Trash2,
   Wand2,
@@ -9,6 +11,7 @@ import {
 import {
   deleteRpaScript,
   listRpaScripts,
+  rpaScriptExportUrl,
   type RpaScriptSummary,
 } from '@/api/rpa'
 import { RunnerDownloadCard } from '@/components/RunnerDownloadCard'
@@ -21,7 +24,6 @@ import {
   PageShell,
   SearchInput,
   SectionHeading,
-  StatStrip,
   Toolbar,
   TYPE,
 } from '@/components/section-controls'
@@ -64,15 +66,6 @@ export function RpaSection() {
     )
   }, [scripts, query])
 
-  const counts = useMemo(() => {
-    const total = scripts.length
-    const totalSteps = scripts.reduce((a, b) => a + b.step_count, 0)
-    const recent = scripts.filter(
-      (s) => Date.now() / 1000 - s.updated_at < 7 * 86400,
-    ).length
-    return { total, totalSteps, recent }
-  }, [scripts])
-
   const startNew = () => {
     navigate('/rpa/new')
   }
@@ -92,7 +85,7 @@ export function RpaSection() {
     <PageShell>
       <PageHeader
         title="내 RPA"
-        subtitle="브라우저 작업을 자연어로 지시하면 디자이너가 단계별로 따라하며 스크립트를 만들어요. 저장된 스크립트는 로컬 러너로 본인 PC 의 Chrome 에서 재생됩니다."
+        subtitle="브라우저 작업을 자연어로 지시하면 디자이너가 스크립트로 기록합니다."
         right={
           <button
             onClick={startNew}
@@ -110,32 +103,7 @@ export function RpaSection() {
 
       <RunnerDownloadCard />
 
-      <StatStrip
-        items={[
-          { label: '내 자동화', value: counts.total, accent: 'brand' },
-          {
-            label: '누적 스텝',
-            value: counts.totalSteps,
-            hint: '저장된 액션 수',
-          },
-          {
-            label: '최근 1주',
-            value: counts.recent,
-            hint: '수정한 자동화',
-            accent: 'go',
-          },
-        ]}
-      />
-
-      <SectionHeading
-        title="내 자동화"
-        count={scripts.length}
-        hint={
-          <span className="break-keep">
-            RPA 디자이너와 대화로 만든 자동화 목록. 클릭하면 단계를 확인할 수 있어요.
-          </span>
-        }
-      />
+      <SectionHeading title="내 자동화" count={scripts.length} />
 
       <Toolbar>
         <SearchInput
@@ -226,21 +194,86 @@ function ScriptRow({
       <span className={cn('flex-shrink-0', TYPE.metaValue)}>
         {relativeTime(info.updated_at)}
       </span>
-      <button
-        aria-label="자동화 삭제"
-        title="자동화 삭제"
-        onClick={(e) => {
-          e.stopPropagation()
-          onDelete()
-        }}
-        className={cn(
-          'grid h-7 w-7 flex-shrink-0 place-items-center rounded-md',
-          'text-[var(--color-ink-faint)] transition-colors',
-          'hover:bg-[var(--color-stop-soft)] hover:text-[var(--color-stop)]',
-        )}
-      >
-        <Trash2 className="h-3.5 w-3.5 stroke-[1.75]" />
-      </button>
+      <div className="flex flex-shrink-0 items-center gap-0.5">
+        <RowIconLink
+          href={rpaScriptExportUrl(info.id)}
+          label="스크립트 다운로드 (.json)"
+          icon={<Download className="h-3.5 w-3.5 stroke-[1.75]" />}
+        />
+        <RowIconButton
+          onClick={onOpen}
+          label="자동화 수정"
+          variant="brand"
+          icon={<Pencil className="h-3.5 w-3.5 stroke-[1.75]" />}
+        />
+        <RowIconButton
+          onClick={onDelete}
+          label="자동화 삭제"
+          variant="danger"
+          icon={<Trash2 className="h-3.5 w-3.5 stroke-[1.75]" />}
+        />
+      </div>
     </DirectoryRow>
+  )
+}
+
+function RowIconButton({
+  onClick,
+  label,
+  icon,
+  variant,
+}: {
+  onClick: () => void
+  label: string
+  icon: React.ReactNode
+  variant?: 'brand' | 'danger'
+}) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      className={cn(
+        'grid h-7 w-7 place-items-center rounded-md',
+        'text-[var(--color-ink-faint)] transition-colors',
+        variant === 'danger' &&
+          'hover:bg-[var(--color-stop-soft)] hover:text-[var(--color-stop)]',
+        variant === 'brand' &&
+          'hover:bg-[var(--color-brand-soft)] hover:text-[var(--color-brand-deep)]',
+        !variant && 'hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]',
+      )}
+    >
+      {icon}
+    </button>
+  )
+}
+
+function RowIconLink({
+  href,
+  label,
+  icon,
+}: {
+  href: string
+  label: string
+  icon: React.ReactNode
+}) {
+  return (
+    <a
+      href={href}
+      download
+      aria-label={label}
+      title={label}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        'grid h-7 w-7 place-items-center rounded-md',
+        'text-[var(--color-ink-faint)] transition-colors',
+        'hover:bg-[var(--color-mute)] hover:text-[var(--color-ink)]',
+      )}
+    >
+      {icon}
+    </a>
   )
 }
