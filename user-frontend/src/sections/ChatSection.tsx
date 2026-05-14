@@ -140,6 +140,13 @@ export function ChatSection({ lockedAgent }: ChatSectionProps = {}) {
     [chat.agent, threads],
   )
 
+  // 활성 에이전트 category 가 'rpa' 면 우측 패널을 라이브 브라우저 프리뷰로 교체.
+  const activeAgentIsRpa = useMemo(() => {
+    if (!chat.agent) return false
+    const found = (health?.agents ?? []).find((a) => a.name === chat.agent)
+    return (found?.category ?? 'chat') === 'rpa'
+  }, [chat.agent, health])
+
   return (
     <div className="flex h-full w-full bg-[var(--color-brand-soft)]">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -188,6 +195,7 @@ export function ChatSection({ lockedAgent }: ChatSectionProps = {}) {
           threads={activeThreads}
           threadId={chat.threadId}
           isStreaming={chat.isStreaming}
+          livePreview={activeAgentIsRpa}
           onNewChat={handleNewChat}
           onSelectThread={handleSelectThread}
           onDeleteThread={handleDeleteThread}

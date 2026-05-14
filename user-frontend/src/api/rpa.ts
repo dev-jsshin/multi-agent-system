@@ -34,3 +34,8 @@ export async function deleteRpaScript(id: number): Promise<void> {
   const r = await fetch(`/api/rpa-scripts/${id}`, { method: 'DELETE' })
   if (!r.ok) throw new Error(`rpa script delete failed: ${r.status}`)
 }
+
+/** 로컬 러너용 JSON 다운로드. 브라우저가 attachment 로 받아 사용자 디스크에 저장. */
+export function rpaScriptExportUrl(id: number): string {
+  return `/api/rpa-scripts/${id}/export`
+}

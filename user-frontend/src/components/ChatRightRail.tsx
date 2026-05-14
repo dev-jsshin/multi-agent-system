@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import type { ThreadSummary } from '@/types'
+import { RpaLivePreview } from './RpaLivePreview'
 import { ThreadRow } from './ThreadRow'
 import { TraceInspector } from './TraceInspector'
 
@@ -11,6 +12,11 @@ interface Props {
   threads: ThreadSummary[]
   threadId: string | null
   isStreaming?: (id: string) => boolean
+  /** true 면 상단 패널을 RPA 라이브 프리뷰 (CDP screencast) 로. category='rpa'
+   *  에이전트 (현재 rpa_designer) 일 때만. 그래프 인스펙터는 LLM 의사결정용
+   *  툴이라 RPA 디자이너엔 의미 없음 — 같은 자리에 사용자가 더 자주 보는
+   *  브라우저 프리뷰를 노출. */
+  livePreview?: boolean
   onNewChat: () => void
   onSelectThread: (id: string) => void
   onDeleteThread: (id: string) => void
@@ -29,6 +35,7 @@ export function ChatRightRail({
   threads,
   threadId,
   isStreaming,
+  livePreview,
   onNewChat,
   onSelectThread,
   onDeleteThread,
@@ -37,12 +44,16 @@ export function ChatRightRail({
   return (
     <aside className="flex h-full w-[340px] flex-shrink-0 flex-col border-l border-[var(--color-line)] bg-[var(--color-canvas)]">
       <div className="min-h-0 flex-1 overflow-hidden">
-        <TraceInspector
-          runnable={runnable}
-          activeNode={activeNode}
-          busy={busy}
-          variant="embedded"
-        />
+        {livePreview ? (
+          <RpaLivePreview />
+        ) : (
+          <TraceInspector
+            runnable={runnable}
+            activeNode={activeNode}
+            busy={busy}
+            variant="embedded"
+          />
+        )}
       </div>
       <ThreadsPanel
         threads={threads}

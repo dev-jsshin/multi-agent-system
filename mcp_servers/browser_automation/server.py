@@ -86,12 +86,14 @@ def start_session(
 
 @mcp.tool()
 def screenshot(user_id: int, session_id: str) -> dict[str, Any]:
-    """현재 viewport JPEG 스크린샷.
+    """현재 페이지 URL / title 조회 (이미지 데이터 반환 X).
 
     Returns:
-        {image_url, url, title}
-        image_url 은 `/api/rpa/screenshots/<token>` 형태 짧은 URL (30분 만료).
-        LLM 은 markdown `![](image_url 그대로)` 박아 사용자에게 노출.
+        {url, title, note}
+
+    의도: 사용자 화면은 우측 패널의 CDP screencast 라이브 프리뷰가 보여주므로
+    LLM 이 markdown 에 이미지 박을 필요 없음. 이 도구는 페이지 전환 감지 / 현재
+    상태 확인용. 사용자가 명시적으로 "이미지 첨부" 요청한 경우에도 박지 말 것.
     """
     return _backend_call(
         "/rpa/internal/browser/screenshot",

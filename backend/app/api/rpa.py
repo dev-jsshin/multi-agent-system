@@ -12,16 +12,18 @@ Phase 2 의 로컬 .exe 다운로드 endpoint 는 이 모듈에 후속 추가 �
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.auth import current_user, require_auth
 from app.api.gws import INTERNAL_GWS_TOKEN
+from app.auth import current_user, require_auth
 from app.persistence import (
     delete_rpa_script,
     get_rpa_script,
@@ -35,7 +37,7 @@ from app.rpa import (
     click_text,
     close_session,
     extract_text,
-    fetch_screenshot,
+    get_active_session,
     get_page_summary,
     get_session_steps,
     navigate,
@@ -72,6 +74,44 @@ async def get_my_script(
     return row
 
 
+@user_router.get("/rpa-scripts/{script_id}/export")
+async def export_my_script(
+    script_id: int, me: UserRow = Depends(current_user)
+) -> Response:
+    """로컬 러너에 먹일 수 있는 단일 JSON 파일로 export.
+
+    Content-Disposition 으로 다운로드 강제. 파일 포맷: 러너가 인식하는 schema
+    버전 (`schema_version`) + 메타 + steps. owner_id 같은 backend-only 필드는
+    제거 (다른 사용자 PC 로 옮겨도 무해).
+    """
+    row = await get_rpa_script(script_id, me.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
+    import json
+    import re
+
+    payload = {
+        "schema_version": 1,
+        "name": row["name"],
+        "description": row["description"],
+        "exported_at": row.get("updated_at"),
+        "steps": row.get("steps", []),
+    }
+    # 한글 파일명도 안전하게 — 영숫자/한글만 남기고 나머지는 _ 로.
+    safe_name = re.sub(r"[^\w가-힣\-.]+", "_", row["name"]).strip("_") or "script"
+    body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{safe_name}.rpa.json\"; "
+                f"filename*=UTF-8''{safe_name}.rpa.json"
+            ),
+        },
+    )
+
+
 @user_router.delete("/rpa-scripts/{script_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_my_script(
     script_id: int, me: UserRow = Depends(current_user)
@@ -81,20 +121,121 @@ async def delete_my_script(
         raise HTTPException(status_code=404, detail="스크립트를 찾을 수 없습니다.")
 
 
-@user_router.get("/rpa/screenshots/{token}")
-async def get_screenshot(
-    token: str, me: UserRow = Depends(current_user)
-) -> Response:
-    """RPA 디자이너가 채팅에 인라인 `![](/api/rpa/screenshots/<token>)` 로 박은
-    이미지를 사용자 브라우저가 GET 으로 받음. token 은 사용자 본인 소유 세션의
-    스크린샷일 때만 응답 (다른 사용자의 token 조회 → 404 동일하게)."""
-    jpeg = fetch_screenshot(me.id, token)
-    if jpeg is None:
-        raise HTTPException(status_code=404, detail="스크린샷이 만료되었거나 존재하지 않습니다.")
-    return Response(
-        content=jpeg,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "private, max-age=600"},
+@user_router.get("/rpa/streams/current")
+async def stream_current_session(
+    request: Request, me: UserRow = Depends(current_user)
+) -> StreamingResponse:
+    """현재 사용자의 활성 RPA 세션을 CDP screencast 로 라이브 스트림 (SSE).
+
+    이벤트:
+        - `event: idle` : 활성 세션 없음 (한 번 전송 후 keep-alive)
+        - `data: <base64 jpeg>` : 한 프레임 (JPEG, ~30KB)
+
+    프론트엔드는 `EventSource` 로 구독, `<img src="data:image/jpeg;base64,..."/>`
+    의 src 를 매 메시지마다 교체. LLM 토큰 비용 0 (이 stream 은 사용자 눈만 향함).
+    """
+
+    async def gen():
+        """연결을 끊지 않음 — idle / streaming 사이를 자동 전환.
+
+        세션 없을 때 응답을 닫으면 브라우저 EventSource 가 onerror 로 인식해
+        "연결 실패" UX 가 되고, 자동 재연결로 backend 가 시끄러워짐. 대신 한
+        연결 안에서 polling 으로 활성 세션을 기다리다가, 생기면 screencast 로
+        전환, 끝나면 다시 idle 로 복귀. 클라이언트 명시적 disconnect 까지 유지.
+        """
+
+        cdp = None  # active screencast 가 있을 때만 set
+        queue: asyncio.Queue[tuple[str, int]] | None = None
+        attached_sid: str | None = None
+
+        async def start_screencast(sess) -> None:
+            nonlocal cdp, queue
+            cdp = await sess.context.new_cdp_session(sess.page)
+            queue = asyncio.Queue(maxsize=2)
+
+            def on_frame(params: dict[str, object]) -> None:
+                sid = int(params.get("sessionId", 0))  # type: ignore[arg-type]
+                data = str(params.get("data", ""))
+                try:
+                    queue.put_nowait((data, sid))  # type: ignore[union-attr]
+                except asyncio.QueueFull:
+                    # 프레임 drop. 그래도 ack 는 무조건 보내야 Chrome 이 다음 발사.
+                    pass
+                if cdp is not None:
+                    asyncio.create_task(
+                        cdp.send("Page.screencastFrameAck", {"sessionId": sid})
+                    )
+
+            cdp.on("Page.screencastFrame", on_frame)
+            await cdp.send(
+                "Page.startScreencast",
+                {
+                    "format": "jpeg",
+                    "quality": 60,
+                    "maxWidth": 1024,
+                    "maxHeight": 720,
+                    "everyNthFrame": 2,
+                },
+            )
+
+        async def stop_screencast() -> None:
+            nonlocal cdp, queue
+            if cdp is None:
+                return
+            try:
+                await cdp.send("Page.stopScreencast")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                await cdp.detach()
+            except Exception:  # noqa: BLE001
+                pass
+            cdp = None
+            queue = None
+
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+
+                active = get_active_session(me.id)
+                # 세션 ID 가 바뀌면 (예: 사용자가 close 후 새 세션 시작) 재attach.
+                current_sid = active[0] if active else None
+                if current_sid != attached_sid:
+                    await stop_screencast()
+                    attached_sid = current_sid
+                    if active is not None:
+                        try:
+                            await start_screencast(active[1])
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("startScreencast failed: %s", e)
+                            attached_sid = None
+
+                if cdp is None or queue is None:
+                    # idle 상태 — 2초마다 활성 세션 polling, 그동안 keep-alive.
+                    yield "event: idle\ndata: {}\n\n"
+                    try:
+                        await asyncio.sleep(2.0)
+                    except asyncio.CancelledError:
+                        break
+                    continue
+
+                # streaming 상태 — frame 기다림. 10초간 무프레임이면 keep-alive ping.
+                try:
+                    data, _sid = await asyncio.wait_for(queue.get(), timeout=10.0)
+                    yield f"data: {data}\n\n"
+                except TimeoutError:
+                    yield ": keep-alive\n\n"
+        finally:
+            await stop_screencast()
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",  # nginx 등 reverse proxy 버퍼링 방지
+        },
     )
 
 

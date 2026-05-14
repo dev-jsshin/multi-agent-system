@@ -65,13 +65,6 @@ _playwright: Playwright | None = None
 _pw_lock = asyncio.Lock()
 _sessions: dict[tuple[int, str], BrowserSession] = {}
 
-# 스크린샷 단기 캐시. 키: token (랜덤), 값: {user_id, jpeg, ts}.
-# LLM 출력 토큰 비용 + 스트리밍 truncation 위험 회피 위해 데이터 URL 인라인 대신
-# 짧은 URL 을 LLM 에게 돌려준다. 사용자 브라우저가 그 URL 을 GET 하면 backend 가
-# 여기서 바이트를 꺼내 image/jpeg 로 응답.
-_SCREENSHOT_TTL = float(os.environ.get("RPA_SCREENSHOT_TTL", "1800"))
-_screenshots: dict[str, dict[str, Any]] = {}
-
 
 async def startup_playwright() -> None:
     """Backend lifespan startup 에서 호출. Playwright 단일 인스턴스 가동."""
@@ -154,47 +147,24 @@ async def start_session(user_id: int, url: str, headless: bool = True) -> dict[s
 
 
 async def screenshot(user_id: int, session_id: str) -> dict[str, Any]:
-    """현재 viewport 스크린샷 — JPEG quality 70 으로 인코딩 + 짧은 URL 토큰 반환.
+    """현재 페이지 상태 조회 — URL / title 만 반환.
 
-    데이터 URL 인라인 (≈100KB base64) 을 LLM 출력에 넣으면 스트리밍 중 잘리거나
-    토큰 비용이 폭증. 대신 backend 에 바이트를 캐시하고 `/api/rpa/screenshots/<token>`
-    형태의 짧은 URL 만 LLM 에게 돌려준다. 사용자 브라우저가 그 URL 을 GET 하면
-    같은 origin (쿠키 세션 인증) 으로 backend 가 image/jpeg 응답.
+    의도적으로 image URL/data 를 LLM 에게 돌려주지 않는다. 사용자 화면은 우측
+    패널의 CDP screencast 라이브 프리뷰가 담당 (`/api/rpa/streams/current`).
+    예전엔 `image_url` 을 돌려줬는데 LLM 이 매 액션마다 markdown 에 박아
+    토큰을 낭비 + 채팅 히스토리 깨짐 + 라이브 스트림과 중복 → 필드 자체를
+    제거해 LLM 이 박을 수단을 원천 차단.
+
+    그래도 도구를 남겨두는 이유: LLM 이 "현재 페이지 확인" 의미로 호출할 수
+    있고, url/title 변화로 페이지 전환 감지에 사용 가능.
     """
     await _gc_idle()
-    await _gc_screenshots()
     s = _get(user_id, session_id)
-    raw = await s.page.screenshot(type="jpeg", quality=70, full_page=False)
-    token = secrets.token_urlsafe(12)
-    _screenshots[token] = {"user_id": user_id, "jpeg": raw, "ts": time.time()}
     return {
-        "image_url": f"/api/rpa/screenshots/{token}",
         "url": s.page.url,
         "title": await s.page.title(),
+        "note": "스크린샷은 사용자 라이브 프리뷰에서 실시간으로 보이므로 별도 첨부 불필요.",
     }
-
-
-async def _gc_screenshots() -> None:
-    now = time.time()
-    stale = [t for t, e in _screenshots.items() if now - e["ts"] > _SCREENSHOT_TTL]
-    for t in stale:
-        _screenshots.pop(t, None)
-
-
-def fetch_screenshot(user_id: int, token: str) -> bytes | None:
-    """API 핸들러용 — token 으로 JPEG 바이트 조회. 소유자 검증 + TTL 검증.
-
-    캐시에서 제거하지 않음 (브라우저 캐시 / 메시지 재렌더링 대응). TTL GC 가 정리.
-    """
-    entry = _screenshots.get(token)
-    if entry is None:
-        return None
-    if entry["user_id"] != user_id:
-        return None
-    if time.time() - entry["ts"] > _SCREENSHOT_TTL:
-        _screenshots.pop(token, None)
-        return None
-    return entry["jpeg"]
 
 
 async def click_text(
@@ -378,3 +348,23 @@ def get_session_steps(user_id: int, session_id: str) -> list[dict[str, Any]]:
     """save_rpa_script 가 사용. 세션 동작 안 건드림 (touch 만)."""
     s = _get(user_id, session_id)
     return list(s.steps)
+
+
+def get_active_session(user_id: int) -> tuple[str, BrowserSession] | None:
+    """해당 사용자의 가장 최근 활성 세션을 (session_id, BrowserSession) 으로 반환.
+
+    라이브 스트림 endpoint 가 "현재 진행 중" 세션을 찾을 때 사용. RPA 디자이너가
+    동시에 여러 세션을 띄우지 않는다는 전제 — 그래도 `last_used` 기준 가장 최근.
+    """
+    latest_key: tuple[int, str] | None = None
+    latest_ts = -1.0
+    for key, s in _sessions.items():
+        uid, _ = key
+        if uid != user_id:
+            continue
+        if s.last_used > latest_ts:
+            latest_ts = s.last_used
+            latest_key = key
+    if latest_key is None:
+        return None
+    return latest_key[1], _sessions[latest_key]

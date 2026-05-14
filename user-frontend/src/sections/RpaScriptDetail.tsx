@@ -15,6 +15,7 @@ import {
 import {
   deleteRpaScript,
   fetchRpaScript,
+  rpaScriptExportUrl,
   type RpaScriptDetail as RpaScriptDetailRow,
 } from '@/api/rpa'
 import { relativeTime } from '@/components/ThreadRow'
@@ -114,22 +115,19 @@ export function RpaScriptDetailSection() {
         right={
           script && (
             <div className="flex items-center gap-2">
-              <button
-                disabled
-                title="Phase 2 — 로컬 러너 (.exe / .app) 다운로드 예정"
+              <a
+                href={rpaScriptExportUrl(script.id)}
+                download
+                title="로컬 러너에 먹일 수 있는 JSON 파일로 받기"
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5',
-                  'cursor-not-allowed border border-dashed border-[var(--color-line-strong)]',
-                  'bg-[var(--color-mute)] text-[12.5px] font-semibold',
-                  'text-[var(--color-ink-faint)]',
+                  'bg-[var(--color-brand)] text-[12.5px] font-bold text-white',
+                  'shadow-brand-glow transition-colors hover:bg-[var(--color-brand-hover)]',
                 )}
               >
-                <Download className="h-3.5 w-3.5 stroke-[2]" />
-                로컬 러너 다운로드
-                <span className="ml-1 rounded bg-[var(--color-canvas)] px-1 font-mono text-[9.5px] uppercase">
-                  곧
-                </span>
-              </button>
+                <Download className="h-3.5 w-3.5 stroke-[2.25]" />
+                스크립트 다운로드 (.json)
+              </a>
               <button
                 onClick={onDelete}
                 className={cn(
