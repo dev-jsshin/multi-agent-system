@@ -58,8 +58,10 @@ async def chat(
     owner = await get_custom_agent_owner(req.agent)
     # owner == False 이면 DB 행 없음 = YAML 빌트인 → 통과.
     # owner is None 이면 시스템 (DB-defined but no owner) → 통과.
-    # owner == int 이면 개인 소유 → 본인 또는 admin 만 통과.
-    if isinstance(owner, int) and owner != me.id and me.role != "admin":
+    # 그 외에는 개인 소유 → 본인 또는 admin 만 통과.
+    # bool 은 int 의 하위 타입이라 isinstance(owner, int) 로는 False 를 못 거른다.
+    is_personal = owner is not None and owner is not False
+    if is_personal and owner != me.id and me.role != "admin":
         from fastapi import HTTPException, status
 
         raise HTTPException(
