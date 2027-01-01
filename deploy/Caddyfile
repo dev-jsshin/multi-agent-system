@@ -1,25 +1,25 @@
-# Multi-agent platform — 사내망 HTTPS reverse proxy
+# Multi-agent platform — 내부망 HTTPS reverse proxy
 #
-# 사내 IP 로 HTTPS 노출하면서 ① /api/* 는 backend 로 프록시,
+# 내부 IP 로 HTTPS 노출하면서 ① /api/* 는 backend 로 프록시,
 # ② 그 외는 frontend 정적 빌드물을 서빙.
 #
 # 적용 전 아래 3개 placeholder 를 환경에 맞게 치환하세요:
 #
-#   HOST_IP         플랫폼을 노출할 사내 IP (예: 10.0.0.10)
+#   HOST_IP         플랫폼을 노출할 내부 IP (예: 10.0.0.10)
 #   FRONTEND_DIST   user-frontend/dist 의 절대경로
 #   BACKEND_PORT    uvicorn 포트 (기본 8000)
 #
 # 또는 README 의 sed 명령으로 한 번에 치환된 Caddyfile.local 생성.
 
 {
-	# Caddy 가 IP 호스트 listen 시 :80 자동 redirect 를 만드는데, 사내망에서는
+	# Caddy 가 IP 호스트 listen 시 :80 자동 redirect 를 만드는데, 내부망에서는
 	# 그냥 :443 만 노출시키려고 disable. 필요하면 아래 http://HOST_IP 블록 활성화.
 	auto_https disable_redirects
 }
 
 https://HOST_IP {
 	# Caddy 내부 PKI 가 self-signed 인증서 자동 발급 + 90일 단위 자동 갱신.
-	# 첫 실행 시 사내 클라이언트들에 root CA 배포 권장 — 안 하면 브라우저 경고가
+	# 첫 실행 시 클라이언트들에 root CA 배포 권장 — 안 하면 브라우저 경고가
 	# 매 첫 접속마다 한 번 (한 번 클릭으로 통과 가능, dismiss 후 정상 사용).
 	tls internal
 
@@ -52,6 +52,6 @@ https://HOST_IP {
 # 	redir https://{host}{uri} permanent
 # }
 
-# 사내 PKI 가 이미 있고 그 인증서를 쓰고 싶다면 위 `tls internal` 을 아래로 대체:
+# 자체 PKI 가 이미 있고 그 인증서를 쓰고 싶다면 위 `tls internal` 을 아래로 대체:
 # tls /etc/ssl/internal/host.crt /etc/ssl/internal/host.key
 # 발급 시 SAN 에 `IP:HOST_IP` 가 포함돼야 함.
