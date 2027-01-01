@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 _AUTH_MARKER = "__AUTH_REQUIRED__"
 
 from app.agent_core import get_runner
-from app.auth import require_auth
+from app.auth import current_user, require_auth
 from app.persistence import (
     ThreadInfo,
     delete_thread,
@@ -26,19 +26,24 @@ from app.persistence import (
     list_threads,
     rename_thread,
 )
+from app.persistence.users import UserRow
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 @router.get("/threads")
-async def list_endpoint(limit: int = 50) -> dict[str, list[dict[str, Any]]]:
-    rows = await list_threads(limit=limit)
+async def list_endpoint(
+    limit: int = 50, me: UserRow = Depends(current_user)
+) -> dict[str, list[dict[str, Any]]]:
+    rows = await list_threads(user_id=me.id, limit=limit)
     return {"threads": [_serialize_info(r) for r in rows]}
 
 
 @router.get("/threads/{thread_id}")
-async def detail_endpoint(thread_id: str) -> dict[str, Any]:
-    info = await get_thread(thread_id)
+async def detail_endpoint(
+    thread_id: str, me: UserRow = Depends(current_user)
+) -> dict[str, Any]:
+    info = await get_thread(thread_id, user_id=me.id)
     if not info:
         raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
 
@@ -59,17 +64,21 @@ class RenameRequest(BaseModel):
 
 
 @router.patch("/threads/{thread_id}")
-async def rename_endpoint(thread_id: str, body: RenameRequest) -> dict[str, str]:
+async def rename_endpoint(
+    thread_id: str, body: RenameRequest, me: UserRow = Depends(current_user)
+) -> dict[str, str]:
     """제목 변경. first_message (preview) 는 건드리지 않음."""
-    ok = await rename_thread(thread_id, body.title)
+    ok = await rename_thread(thread_id, body.title, user_id=me.id)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
     return {"status": "renamed", "id": thread_id, "title": body.title.strip()}
 
 
 @router.delete("/threads/{thread_id}")
-async def delete_endpoint(thread_id: str) -> dict[str, str]:
-    info = await get_thread(thread_id)
+async def delete_endpoint(
+    thread_id: str, me: UserRow = Depends(current_user)
+) -> dict[str, str]:
+    info = await get_thread(thread_id, user_id=me.id)
     if not info:
         raise HTTPException(status_code=404, detail=f"Unknown thread {thread_id!r}.")
     # Drop checkpointer rows too, otherwise the thread "comes back" if
@@ -81,7 +90,7 @@ async def delete_endpoint(thread_id: str) -> dict[str, str]:
             await cp.adelete_thread(thread_id)
         except Exception:  # noqa: BLE001
             pass
-    await delete_thread(thread_id)
+    await delete_thread(thread_id, user_id=me.id)
     return {"status": "deleted", "id": thread_id}
 
 

@@ -45,6 +45,15 @@ async def init_runs() -> None:
         await conn.execute(
             "CREATE INDEX IF NOT EXISTS runs_started_idx ON runs(started_at DESC)"
         )
+        await conn.execute(
+            """
+            ALTER TABLE runs ADD COLUMN IF NOT EXISTS
+                user_id BIGINT REFERENCES users(id) ON DELETE SET NULL
+            """
+        )
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS runs_user_idx ON runs(user_id, started_at DESC)"
+        )
 
 
 def new_run_id() -> str:
@@ -64,10 +73,12 @@ class RunRecorder:
         *,
         run_id: str,
         thread_id: str,
+        user_id: int,
         agent: str,
         user_message: str,
     ) -> None:
         self.id = run_id
+        self.user_id = user_id
         self.thread_id = thread_id
         self.agent = agent
         self.user_message = user_message
@@ -84,11 +95,13 @@ class RunRecorder:
             async with acquire() as conn:
                 await conn.execute(
                     """
-                    INSERT INTO runs (id, thread_id, agent, user_message, started_at, status)
-                    VALUES ($1, $2, $3, $4, $5, 'running')
+                    INSERT INTO runs (id, thread_id, user_id, agent, user_message,
+                                      started_at, status)
+                    VALUES ($1, $2, $3, $4, $5, $6, 'running')
                     """,
                     self.id,
                     self.thread_id,
+                    self.user_id,
                     self.agent,
                     self.user_message,
                     self.started_at,
@@ -171,13 +184,17 @@ class RunRecorder:
 
 async def list_runs(
     *,
+    user_id: int | None,
     thread_id: str | None = None,
     agent: str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Most recent runs, optionally filtered."""
+    """Most recent runs, optionally filtered. `user_id=None` means all users."""
     clauses: list[str] = []
     params: list[Any] = []
+    if user_id is not None:
+        clauses.append(f"user_id = ${len(params) + 1}")
+        params.append(user_id)
     if thread_id:
         clauses.append(f"thread_id = ${len(params) + 1}")
         params.append(thread_id)
@@ -197,16 +214,18 @@ async def list_runs(
     return [dict(r) for r in rows]
 
 
-async def get_run(run_id: str) -> dict[str, Any] | None:
+async def get_run(run_id: str, *, user_id: int | None) -> dict[str, Any] | None:
+    """`user_id=None` means any user's run."""
     async with acquire() as conn:
         row = await conn.fetchrow(
             """
             SELECT id, thread_id, agent, user_message, started_at, ended_at,
                    duration_ms, status, input_tokens, output_tokens,
                    tool_calls, node_visits, error, events
-            FROM runs WHERE id = $1
+            FROM runs WHERE id = $1 AND ($2::bigint IS NULL OR user_id = $2)
             """,
             run_id,
+            user_id,
         )
     if not row:
         return None
