@@ -39,7 +39,7 @@ mcp = FastMCP("gws-booking")
 DEFAULT_TZ = ZoneInfo(os.environ.get("CALENDAR_TIMEZONE", "Asia/Seoul"))
 
 # 사용자가 일정 요청에 사무실/건물 명시를 자주 빠뜨려서, 다른 지점 회의실이
-# 잡히는 사고가 잦음. 운영 시 GWS_BUILDING 을 사내 기본 건물 ID 로 박아두면
+# 잡히는 사고가 잦음. 운영 시 GWS_BUILDING 을 기본 건물 ID 로 박아두면
 # list_rooms 가 항상 그 건물만 반환하고, LLM 은 "잘못된 사무실" 옵션 자체를
 # 보지 않음. 다른 사무실까지 봐야 할 때는 query 인자로 명시 우회.
 DEFAULT_BUILDING = (os.environ.get("GWS_BUILDING") or "").strip() or None

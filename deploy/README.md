@@ -1,6 +1,6 @@
-# Deploy — 사내망 HTTPS
+# Deploy — 내부망 HTTPS
 
-플랫폼을 사내망 IP 로 HTTPS 노출하기 위한 Caddy reverse proxy 구성.
+플랫폼을 내부망 IP 로 HTTPS 노출하기 위한 Caddy reverse proxy 구성.
 
 ## 아키텍처
 
@@ -60,7 +60,7 @@ ADMIN_TOKEN=... GOOGLE_API_KEY=... uv run uvicorn app.main:app --host 127.0.0.1 
 
 | placeholder | 의미 | 예 |
 |---|---|---|
-| `HOST_IP` | 노출할 사내 IP | `10.0.0.10` |
+| `HOST_IP` | 노출할 내부 IP | `10.0.0.10` |
 | `FRONTEND_DIST` | 빌드 산출물 절대경로 | `/Users/.../multi-agent-system/user-frontend/dist` |
 | `BACKEND_PORT` | uvicorn 포트 | `8000` |
 
@@ -95,7 +95,7 @@ sudo systemctl reload caddy
 
 ## 4. CA 신뢰 — 브라우저 경고 제거
 
-Caddy 가 만든 root CA 를 사내 클라이언트들에 설치하면 "안전하지 않음" 경고가 사라집니다.
+Caddy 가 만든 root CA 를 클라이언트들에 설치하면 "안전하지 않음" 경고가 사라집니다.
 
 ### 호스트 머신 (Caddy 실행 머신) — 자기 자신에서 접속할 때
 
@@ -105,13 +105,13 @@ sudo caddy trust
 
 OS 신뢰 저장소에 root CA 등록. 호스트에서 `https://HOST_IP/` 바로 무경고 접속.
 
-### 사내 다른 사용자 머신 — root CA 배포
+### 다른 사용자 머신 — root CA 배포
 
 1. **호스트에서 root CA 추출**:
    - Mac: `~/Library/Application Support/Caddy/pki/authorities/local/root.crt`
    - Linux (caddy user): `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`
    - Windows: `%AppData%\Caddy\pki\authorities\local\root.crt`
-2. **사용자 머신으로 전달** (이메일, 사내 파일 공유, 인사이드 SMB 등)
+2. **사용자 머신으로 전달** (이메일, 파일 공유 등)
 3. **각 OS 별 설치**:
    - **Mac**: 더블클릭 → "키체인 접근" → "시스템" → 항목 우클릭 → 항상 신뢰
    - **Windows**: 더블클릭 → "Install Certificate" → "Local Machine" → "Trusted Root Certification Authorities"
@@ -130,16 +130,16 @@ OS 신뢰 저장소에 root CA 등록. 호스트에서 `https://HOST_IP/` 바로
 
 한 번 통과하면 그 도메인은 그 브라우저에서 dismiss 상태로 기억해 매번 클릭 안 해도 됨. 실 운영시엔 root CA 설치 권장.
 
-## 5. 사내 방화벽
+## 5. 방화벽
 
-`:443` 인바운드가 사내망 내에서 열려있어야 합니다:
+`:443` 인바운드가 내부망 내에서 열려있어야 합니다:
 - 호스트 OS 방화벽 (`ufw allow 443/tcp`, `firewall-cmd --add-port=443/tcp --permanent`, mac 시스템 환경설정의 방화벽)
-- 사내 라우터 / 스위치 ACL — NW 팀에 IP + 포트 확인
+- 라우터 / 스위치 ACL
 - VPN / Zero Trust 게이트웨이가 있으면 그쪽 ACL 도
 
 `netstat -an | grep 443` 으로 Caddy 가 LISTEN 상태인지 먼저 확인.
 
-## 사내 CA 가 이미 있는 경우
+## 자체 CA 가 이미 있는 경우
 
 `tls internal` 자리에 회사 PKI 가 발급한 인증서로 대체:
 
@@ -156,7 +156,7 @@ https://HOST_IP {
 
 - **단일 호스트 가정**. 여러 호스트면 로드밸런서 (HAProxy / LB / ALB) → Caddy → 백엔드 구조로 확장.
 - **SSE streaming 이 핵심 기능** — `flush_interval -1` 설정이 그 보장. 버퍼링 발생하면 채팅에 토큰이 한 번에 몰려옴. 다른 reverse proxy 쓰면 동일 옵션 (nginx `proxy_buffering off`, HAProxy `option http-no-delay`).
-- **HTTP/3 (QUIC)** Caddy 가 자동 활성화. 사내 방화벽이 UDP/443 도 허용해야 효과 있음. 막혀 있어도 HTTPS/TCP fallback 으로 정상 동작.
+- **HTTP/3 (QUIC)** Caddy 가 자동 활성화. 방화벽이 UDP/443 도 허용해야 효과 있음. 막혀 있어도 HTTPS/TCP fallback 으로 정상 동작.
 - **Caddy internal CA cert 유효기간** 90일 자동 갱신. 호스트 다운된 상태로 90일 넘기면 만료되니 운영 모니터링 필요.
 
 ## 다음 단계 — 미진행 작업

@@ -84,7 +84,7 @@ uv run uvicorn app.main:app --reload
 별도 터미널에서 (백엔드는 계속 켜진 상태):
 
 ```bash
-cd frontend
+cd user-frontend
 npm install
 npm run dev
 ```
@@ -251,16 +251,16 @@ OAuth client 셋업:
 - Google Cloud Console → **OAuth 2.0 Client ID — Web application** (권장). Authorized redirect URI 에 `http://localhost:8000/auth/gws/callback` 등록. 다운로드한 JSON 을 `backend/config/gws_credentials.json` 으로 저장하거나 `GWS_OAUTH_CREDENTIALS_FILE` 로 경로 지정.
 - 또는 **Desktop ('installed')** 클라이언트 — redirect URI 사전 등록 불필요. 백엔드가 자동으로 loopback (`http://127.0.0.1:8000/auth/gws/callback`) 을 사용해 Google 의 Desktop 정책으로 통과시킨다. 기존 `mcp_servers/gws_*/credentials.json` 도 fallback 으로 검색됨.
 
-## 사내 에이전트 붙이기 (External agents)
+## 외부 에이전트 붙이기 (External agents)
 
-사내에서 이미 개발된 에이전트 (Python LangChain / LangGraph / CrewAI / 자체 framework / 다른 언어) 를 이 플랫폼에 붙이는 권장 패턴은 **MCP 서버로 self-wrap → 플랫폼은 MCP 도구로 소비** 입니다. 사내 에이전트는 자기 디렉토리에서 자기 venv 로 독립 실행되고, 공식 MCP SDK (`mcp[cli]` for Python, 또는 다른 언어용 SDK) 로 한 개 이상의 도구를 stdio / sse / streamable_http transport 로 노출합니다. 그 다음 위 표의 `POST /mcp` 또는 어드민 UI 의 `+ 새 MCP 서버` 로 등록.
+따로 개발된 에이전트 (Python LangChain / LangGraph / CrewAI / 자체 framework / 다른 언어) 를 이 플랫폼에 붙이는 권장 패턴은 **MCP 서버로 self-wrap → 플랫폼은 MCP 도구로 소비** 입니다. 외부 에이전트는 자기 디렉토리에서 자기 venv 로 독립 실행되고, 공식 MCP SDK (`mcp[cli]` for Python, 또는 다른 언어용 SDK) 로 한 개 이상의 도구를 stdio / sse / streamable_http transport 로 노출합니다. 그 다음 위 표의 `POST /mcp` 또는 어드민 UI 의 `+ 새 MCP 서버` 로 등록.
 
 | 장점 | 한계 |
 |---|---|
 | 언어·프레임워크 무관 | tool 호출이 request/response — 중간 토큰 스트리밍 X |
-| 사내 코드와 플랫폼 deps 격리 | trace inspector 에 노드 1개로만 보임 (블랙박스) |
-| 독립 배포 (사내 에이전트 배포가 플랫폼 재배포와 분리) | 응답까지 10~30 초 걸리는 에이전트는 spinner UX |
-| 기존 Phase 3A/3B MCP 등록 흐름 그대로 재사용 | 토큰 스트리밍 / 사내 reasoning 노출 필요시 별도 SSE protocol 필요 |
+| 에이전트 코드와 플랫폼 deps 격리 | trace inspector 에 노드 1개로만 보임 (블랙박스) |
+| 독립 배포 (에이전트 배포가 플랫폼 재배포와 분리) | 응답까지 10~30 초 걸리는 에이전트는 spinner UX |
+| 기존 Phase 3A/3B MCP 등록 흐름 그대로 재사용 | 토큰 스트리밍 / 에이전트 내부 reasoning 노출 필요시 별도 SSE protocol 필요 |
 
 ## LLM 프로바이더 추가하기
 
