@@ -20,7 +20,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
@@ -62,8 +62,6 @@ async def chat(
     # bool 은 int 의 하위 타입이라 isinstance(owner, int) 로는 False 를 못 거른다.
     is_personal = owner is not None and owner is not False
     if is_personal and owner != me.id and me.role != "admin":
-        from fastapi import HTTPException, status
-
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Agent {req.agent!r} belongs to another user.",
@@ -84,10 +82,21 @@ async def chat(
         if d.config.kind in ("supervisor", "orchestrator")
     }
 
+    # 스트림을 열기 전에 저장한다. 남의 thread_id 면 404 로 끝내야 하고, 클라이언트가
+    # thread 이벤트를 받자마자 GET /threads 를 호출해도 새 대화가 보여야 한다.
+    if not await upsert_thread(
+        thread_id=req.thread_id,
+        user_id=me.id,
+        agent=req.agent,
+        user_message=req.message,
+    ):
+        raise HTTPException(status_code=404, detail=f"Unknown thread {req.thread_id!r}.")
+
     run_id = new_run_id()
     recorder = RunRecorder(
         run_id=run_id,
         thread_id=req.thread_id,
+        user_id=me.id,
         agent=req.agent,
         user_message=req.message,
     )
@@ -96,18 +105,6 @@ async def chat(
         # 도구 호출 시점에 활성 user.id 를 ContextVar 에서 읽을 수 있도록 세팅.
         # MCP 도구 wrapper (`app.mcp.gws_token_injector`) 가 이 값을 참조한다.
         ctx_token = set_current_user_id(me.id)
-        # 사이드바가 새 대화를 즉시 보여주도록 thread/run DB 행을 SSE 첫 이벤트
-        # 전에 commit. 이 순서를 뒤집으면 클라이언트가 thread id 받자마자
-        # GET /threads 를 호출했을 때 행이 아직 없어서 새 대화가 누락됨
-        # (다른 항목 클릭 후 refresh 해야 보이는 증상).
-        try:
-            await upsert_thread(
-                thread_id=req.thread_id,
-                agent=req.agent,
-                user_message=req.message,
-            )
-        except Exception:  # noqa: BLE001
-            pass
         await recorder.begin()
 
         yield {"event": "thread", "data": req.thread_id}

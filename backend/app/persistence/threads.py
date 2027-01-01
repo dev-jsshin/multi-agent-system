@@ -45,8 +45,18 @@ async def init_threads() -> None:
             )
             """
         )
+        # 사용자가 삭제돼도 행은 남긴다. 행이 사라지면 같은 thread_id 를 다른
+        # 사용자가 선점해 체크포인터에 남은 대화를 이어받을 수 있다.
         await conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_threads_updated ON threads(updated_at DESC)"
+            """
+            ALTER TABLE threads ADD COLUMN IF NOT EXISTS
+                user_id BIGINT REFERENCES users(id) ON DELETE SET NULL
+            """
+        )
+        await conn.execute("DROP INDEX IF EXISTS idx_threads_updated")
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_threads_user_updated "
+            "ON threads(user_id, updated_at DESC)"
         )
 
 
@@ -58,74 +68,83 @@ def _trim_title(text: str) -> str:
 
 
 async def upsert_thread(
-    *, thread_id: str, agent: str, user_message: str
+    *, thread_id: str, user_id: int, agent: str, user_message: str
 ) -> bool:
     """Insert if new, otherwise bump updated_at + message_count.
 
-    Returns True if a row was created (first message in thread), False if existing.
+    Returns False if the thread belongs to someone else; nothing is written then.
     """
     now = time.time()
     title = _trim_title(user_message)
 
     async with acquire() as conn:
-        # INSERT ... ON CONFLICT 로 한 번에. xmax = 0 트릭으로 신규/업데이트 구분.
         row = await conn.fetchrow(
             """
-            INSERT INTO threads (id, agent, title, first_message,
+            INSERT INTO threads (id, user_id, agent, title, first_message,
                                  created_at, updated_at, message_count)
-            VALUES ($1, $2, $3, $4, $5, $6, 1)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 1)
             ON CONFLICT (id) DO UPDATE
                 SET updated_at = EXCLUDED.updated_at,
                     message_count = threads.message_count + 1
-            RETURNING (xmax = 0) AS inserted
+                WHERE threads.user_id = EXCLUDED.user_id
+            RETURNING id
             """,
             thread_id,
+            user_id,
             agent,
             title,
             title,
             now,
             now,
         )
-    return bool(row["inserted"]) if row else False
+    return row is not None
 
 
-async def rename_thread(thread_id: str, new_title: str) -> bool:
+async def rename_thread(thread_id: str, new_title: str, *, user_id: int) -> bool:
     """Update thread title. first_message 는 건드리지 않음 (preview 보존)."""
     trimmed = _trim_title(new_title)
     async with acquire() as conn:
         result = await conn.execute(
-            "UPDATE threads SET title = $1 WHERE id = $2", trimmed, thread_id
+            "UPDATE threads SET title = $1 WHERE id = $2 AND user_id = $3",
+            trimmed,
+            thread_id,
+            user_id,
         )
     return result.split()[-1] != "0"
 
 
-async def list_threads(*, limit: int = 50) -> list[ThreadInfo]:
+async def list_threads(*, user_id: int, limit: int = 50) -> list[ThreadInfo]:
     async with acquire() as conn:
         rows = await conn.fetch(
             """
             SELECT id, agent, title, first_message, created_at, updated_at, message_count
             FROM threads
+            WHERE user_id = $1
             ORDER BY updated_at DESC
-            LIMIT $1
+            LIMIT $2
             """,
+            user_id,
             limit,
         )
     return [ThreadInfo(**dict(r)) for r in rows]
 
 
-async def get_thread(thread_id: str) -> ThreadInfo | None:
+async def get_thread(thread_id: str, *, user_id: int) -> ThreadInfo | None:
     async with acquire() as conn:
         row = await conn.fetchrow(
             """
             SELECT id, agent, title, first_message, created_at, updated_at, message_count
-            FROM threads WHERE id = $1
+            FROM threads WHERE id = $1 AND user_id = $2
             """,
             thread_id,
+            user_id,
         )
     return ThreadInfo(**dict(row)) if row else None
 
 
-async def delete_thread(thread_id: str) -> None:
+async def delete_thread(thread_id: str, *, user_id: int) -> None:
     """Remove the metadata row. Checkpointer rows 은 API layer 가 별도로 처리."""
     async with acquire() as conn:
-        await conn.execute("DELETE FROM threads WHERE id = $1", thread_id)
+        await conn.execute(
+            "DELETE FROM threads WHERE id = $1 AND user_id = $2", thread_id, user_id
+        )
